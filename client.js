@@ -2900,6 +2900,19 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
 .summary-sub{font-size:var(--dsw-font-xxs-strong-12);color:var(--dsw-alias-label-tertiary)}
 .summary-body{flex:1 1 auto;min-height:80px;overflow:auto;white-space:pre-wrap;line-height:1.7;
   font-size:var(--dsw-font-xs-strong-13)}
+.summary-body.md-body{white-space:normal}
+.summary-body.md-body p{margin:0 0 .6em}
+.summary-body.md-body h3,.summary-body.md-body h4,.summary-body.md-body h5{margin:.8em 0 .4em;line-height:1.4}
+.summary-body.md-body h3{font-size:var(--dsw-font-xs-strong-13)}
+.summary-body.md-body h4,.summary-body.md-body h5{font-size:var(--dsw-font-xxs-strong-12)}
+.summary-body.md-body ul,.summary-body.md-body ol{margin:0 0 .6em;padding-left:1.4em}
+.summary-body.md-body li{margin:.15em 0}
+.summary-body.md-body blockquote{margin:0 0 .6em;padding:2px 0 2px 10px;border-left:2px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}
+.summary-body.md-body code{padding:1px 4px;border-radius:var(--dsw-radius-xs);background:var(--dsw-alias-bg-layer-2);font-family:ui-monospace,Consolas,monospace}
+.summary-body.md-body pre{overflow:auto;margin:0 0 .6em;padding:8px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-2)}
+.summary-body.md-body pre code{padding:0;background:none}
+.summary-body.md-body a{color:var(--dsw-alias-state-business-primary);text-decoration:underline}
+.summary-body.md-body hr{margin:.8em 0;border:0;border-top:1px solid var(--dsw-alias-border-l2)}
 .summary-sources{display:flex;flex-direction:column;gap:4px;max-height:26vh;overflow:auto;
   padding-top:6px;border-top:1px solid var(--dsw-alias-border-l2)}
 .summary-source{display:flex;flex-direction:column;gap:1px;font-size:var(--dsw-font-xxs-strong-12)}
@@ -5582,7 +5595,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         endpoint: backupString(config.endpoint, 400),
         model: backupString(config.model, 120),
         temperature: Math.max(0, Math.min(2, backupNumber(config.temperature, 0.3))),
-        maxTokens: Math.max(0, Math.min(16000, backupNumber(config.maxTokens, 4096))),
+        maxTokens: Math.max(256, Math.min(131072, backupNumber(config.maxTokens, 8192))),
         rememberKey: config.rememberKey === true,
         format: guessApiFormat(config.format !== '' ? config.format : raw?.endpoint),
       };
@@ -5602,7 +5615,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         endpoint: backupString(next.endpoint, 400),
         model: backupString(next.model, 120),
         temperature: Math.max(0, Math.min(2, backupNumber(next.temperature, 0.3))),
-        maxTokens: Math.max(0, Math.min(16000, backupNumber(next.maxTokens, 4096))),
+        maxTokens: Math.max(256, Math.min(131072, backupNumber(next.maxTokens, 8192))),
         rememberKey: next.rememberKey === true,
         format: guessApiFormat(next.format),
       });
@@ -6622,6 +6635,113 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       startSummaryTask(task.sources, task.prompt);
     }
 
+    /** Inline spans for one line of Markdown; React text nodes escape everything else. */
+    function renderInline(text, keyPrefix) {
+      const pattern = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g;
+      const nodes = [];
+      let last = 0;
+      let index = 0;
+      let match;
+      while ((match = pattern.exec(text)) !== null) {
+        if (match.index > last) nodes.push(text.slice(last, match.index));
+        const token = match[0];
+        const key = `${keyPrefix}-i${index++}`;
+        if (token.startsWith('**')) nodes.push(h('b', { key }, token.slice(2, -2)));
+        else if (token.startsWith('`')) nodes.push(h('code', { key }, token.slice(1, -1)));
+        else if (token.startsWith('[')) {
+          const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token);
+          if (link && /^https?:\/\//i.test(link[2])) nodes.push(h('a', { key, href: link[2], target: '_blank', rel: 'noreferrer noopener' }, link[1]));
+          else nodes.push(token);
+        } else nodes.push(h('i', { key }, token.slice(1, -1)));
+        last = match.index + token.length;
+      }
+      if (last < text.length) nodes.push(text.slice(last));
+      return nodes;
+    }
+
+    /**
+     * A deliberately small Markdown renderer for summary bodies.
+     *
+     * React text nodes escape by construction, so no sanitizer is needed and `innerHTML` is
+     * never used. Supported: headings, fenced code, lists, blockquotes, hr, bold/italic/code/
+     * links. Anything else stays literal — rendering it literally is acceptable; rendering it
+     * unsafely is not. Links are limited to http(s) and open in a new tab.
+     */
+    function renderMarkdown(source) {
+      const lines = String(source ?? '').split('\n');
+      const blocks = [];
+      const paragraph = [];
+      let index = 0;
+      let id = 0;
+      const flush = () => {
+        if (paragraph.length === 0) return;
+        blocks.push(h('p', { key: `md-p${id++}` }, renderInline(paragraph.join(' '), `md-p${id}`)));
+        paragraph.length = 0;
+      };
+      while (index < lines.length) {
+        const line = lines[index];
+        if (/^\s*```/.test(line)) {
+          flush();
+          const lang = line.replace(/^\s*```/, '').trim();
+          const code = [];
+          index += 1;
+          while (index < lines.length && !/^\s*```/.test(lines[index])) {
+            code.push(lines[index]);
+            index += 1;
+          }
+          index += 1;
+          blocks.push(h('pre', { key: `md-c${id++}` }, h('code', { className: lang ? `lang-${lang}` : undefined }, code.join('\n'))));
+          continue;
+        }
+        if (/^#{1,6}\s+/.test(line)) {
+          flush();
+          const level = line.match(/^#+/)[0].length;
+          const tag = level <= 2 ? 'h3' : level === 3 ? 'h4' : 'h5';
+          blocks.push(h(tag, { key: `md-h${id++}` }, renderInline(line.replace(/^#+\s+/, ''), `md-h${id}`)));
+          index += 1;
+          continue;
+        }
+        if (/^\s*(---+|\*\*\*+|___+)\s*$/.test(line)) {
+          flush();
+          blocks.push(h('hr', { key: `md-hr${id++}` }));
+          index += 1;
+          continue;
+        }
+        if (/^\s*>/.test(line)) {
+          flush();
+          const quote = [];
+          while (index < lines.length && /^\s*>/.test(lines[index])) {
+            quote.push(lines[index].replace(/^\s*>\s?/, ''));
+            index += 1;
+          }
+          blocks.push(h('blockquote', { key: `md-q${id++}` }, renderInline(quote.join(' '), `md-q${id}`)));
+          continue;
+        }
+        if (/^\s*([-*+]|\d+[.)])\s+/.test(line)) {
+          flush();
+          const ordered = /^\s*\d/.test(line);
+          const items = [];
+          while (index < lines.length && (ordered ? /^\s*\d+[.)]\s+/ : /^\s*[-*+]\s+/).test(lines[index])) {
+            items.push(lines[index].replace(ordered ? /^\s*\d+[.)]\s+/ : /^\s*[-*+]\s+/, ''));
+            index += 1;
+          }
+          blocks.push(
+            h(ordered ? 'ol' : 'ul', { key: `md-l${id++}` }, items.map((item, itemIndex) => h('li', { key: `md-li${id}-${itemIndex}` }, renderInline(item, `md-li${id}-${itemIndex}`)))),
+          );
+          continue;
+        }
+        if (line.trim() === '') {
+          flush();
+          index += 1;
+          continue;
+        }
+        paragraph.push(line.trim());
+        index += 1;
+      }
+      flush();
+      return blocks;
+    }
+
     /** Two lines of metadata shared by the list card and the modal header. */
     function summaryMetaLine(item) {
       const when = new Date(item.createdAt || Date.now());
@@ -6756,7 +6876,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               h('button', { type: 'button', className: 'mini', onClick: close, title: '关闭（Esc）' }, '✕'),
             ),
             h('div', { className: 'summary-sub' }, summaryMetaLine(item)),
-            h('div', { className: 'summary-body' }, item.body),
+            h('div', { className: 'summary-body md-body' }, renderMarkdown(item.body)),
             item.sources.length > 0
               ? h(
                   'div',
@@ -9086,7 +9206,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             className: 'api-input',
             type: 'number',
             min: 256,
-            max: 16000,
+            max: 131072,
             step: 256,
             value: apiDraft.maxTokens,
             onChange: (event) => setApiDraft({ ...apiDraft, maxTokens: Number(event.target.value) || 0 }),
