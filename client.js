@@ -6582,6 +6582,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           if (error?.name === 'AbortError' || task.controller.signal.aborted) {
             summaryTaskState.items = summaryTaskState.items.filter((item) => item.id !== task.id);
           } else {
+            console.error('[dsh-pins] 总结生成失败', error);
             task.status = 'error';
             task.error =
               error?.message === 'Failed to fetch'
