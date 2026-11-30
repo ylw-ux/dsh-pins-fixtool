@@ -19,6 +19,11 @@ const api = sandbox(
       'BACKUP_MAX_SESSIONS',
       'BACKUP_MAX_TEXT',
       'BACKUP_MAX_TAGS_PER_PIN',
+      'MAX_SUMMARIES',
+      'MAX_SUMMARY_BODY',
+      'MAX_SUMMARY_TITLE',
+      'MAX_SUMMARY_EXCERPT',
+      'MAX_SUMMARY_SOURCES',
       'BACKUP_MAX_EXTRA_TAGS',
       'BACKUP_MAX_TITLE',
       'ANCHOR_FIELDS',
@@ -73,8 +78,9 @@ for (const pin of pins) {
 }
 
 // 顶层 data 不多出旧版本会误解的字段
-const DATA_KEYS = ['sessions', 'order', 'sort', 'extraTags', 'msgOrder'];
+const DATA_KEYS = ['sessions', 'order', 'sort', 'extraTags', 'msgOrder', 'summaries'];
 suite.check('data 只有已知字段', Object.keys(parsed.backup.data).every((key) => DATA_KEYS.includes(key)), Object.keys(parsed.backup.data).join(','));
 suite.check('preferences 只有已知字段', Object.keys(parsed.backup.preferences).every((key) => ['mode', 'barMode', 'hover', 'shortcut', 'tagmgrHeight'].includes(key)));
 
 suite.end();
+

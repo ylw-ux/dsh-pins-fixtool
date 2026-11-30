@@ -4897,6 +4897,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           order: order.filter((id) => id in sessions),
           sort: normalizeSort(data.sort),
           extraTags: extraTags.slice(0, BACKUP_MAX_EXTRA_TAGS),
+          summaries: summaryStore.items(),
           msgOrder: (() => {
             const saved = readJson(STABLE_ORDER_KEY, null);
             const plain = {};
@@ -4978,6 +4979,13 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         if (number !== null) msgOrder[key] = number;
       }
 
+      const summaries = [];
+      for (const value of Array.isArray(data.summaries) ? data.summaries : []) {
+        const summary = normalizeSummary(value);
+        if (summary) summaries.push(summary);
+        if (summaries.length >= MAX_SUMMARIES) break;
+      }
+
       const preferences = backupObject(raw.preferences) ? raw.preferences : null;
       return {
         ok: true,
@@ -4992,6 +5000,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             sort: normalizeSort(data.sort),
             extraTags,
             msgOrder,
+            summaries,
           },
           preferences: preferences
             ? {
@@ -5130,6 +5139,23 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           plan.add.push({ sessionId, pin });
         }
       }
+      // Summaries carry their own ids and never merge by position: same id + same body is a
+      // duplicate, same id + different body keeps the local copy (no overwrite UI for v1).
+      const localSummaries = Array.isArray(local?.summaries) ? local.summaries : [];
+      const summaryById = new Map(localSummaries.map((item) => [item.id, item]));
+      const summaryAdd = [];
+      let summaryDuplicates = 0;
+      let summaryConflicts = 0;
+      for (const summary of Array.isArray(backup?.data?.summaries) ? backup.data.summaries : []) {
+        const same = summaryById.get(summary.id);
+        if (!same) {
+          summaryAdd.push(summary);
+          continue;
+        }
+        if (same.body === summary.body) summaryDuplicates += 1;
+        else summaryConflicts += 1;
+      }
+
       const extraTags = [];
       for (const tag of backup?.data?.extraTags ?? []) {
         const name = normalizeTag(tag);
@@ -5153,6 +5179,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         sessionOrder: Object.keys(backup?.data?.sessions ?? {}),
         sessionMeta,
         msgOrder: backup?.data?.msgOrder ?? {},
+        summaryAdd,
+        summaryDuplicates,
+        summaryConflicts,
         preferences: backup?.preferences ?? null,
       };
     }
@@ -5172,7 +5201,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     function applyImport(plan, options) {
       const overwrite = options?.overwrite instanceof Set ? options.overwrite : new Set();
       const importPreferences = options?.preferences === true;
-      const keys = [STATE_KEY, EXTRA_TAGS_KEY, STABLE_ORDER_KEY, MODE_KEY, BAR_MODE_KEY, PIN_HOVER_KEY, SHORTCUT_KEY, PANEL_HEIGHT_KEY];
+      const keys = [STATE_KEY, EXTRA_TAGS_KEY, STABLE_ORDER_KEY, SUMMARIES_KEY, MODE_KEY, BAR_MODE_KEY, PIN_HOVER_KEY, SHORTCUT_KEY, PANEL_HEIGHT_KEY];
       const snapshot = new Map();
       let storage = null;
       try {
@@ -5242,6 +5271,10 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         storage.setItem(STATE_KEY, JSON.stringify({ ...current, sessions, order }));
         storage.setItem(EXTRA_TAGS_KEY, JSON.stringify(nextExtras));
         storage.setItem(STABLE_ORDER_KEY, JSON.stringify(nextOrder));
+        // Summaries are appended, never replaced: an import may add assets but must not drop
+        // the ones this machine already holds.
+        const summaryItems = [...(plan.summaryAdd ?? []), ...summaryStore.items()];
+        storage.setItem(SUMMARIES_KEY, JSON.stringify({ version: SUMMARIES_VERSION, items: summaryItems }));
 
         const prefs = importPreferences ? plan.preferences : null;
         if (prefs) {
@@ -5253,6 +5286,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         }
 
         store.reload();
+        summaryStore.reload();
         stableMsgOrder.clear();
         loadStableMsgOrder();
         if (prefs) {
@@ -5435,6 +5469,217 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     function backupFileName(stamp) {
       const pad = (value) => String(value).padStart(2, '0');
       return `dsh-pins-backup-${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}.json`;
+    }
+
+    //#endregion
+
+    //#region summaries (assets built from pinned passages)
+
+    /** Summary assets live in their own key: a pin commit must never rewrite them. */
+    const SUMMARIES_KEY = 'dsh-pins/summaries';
+    const SUMMARIES_VERSION = 1;
+    /** The editable prompt template; its default ships in this file and is always available. */
+    const PROMPT_KEY = 'dsh-pins/prompt';
+    const MAX_SUMMARIES = 500;
+    const MAX_SUMMARY_BODY = 20000;
+    const MAX_SUMMARY_TITLE = 120;
+    /** Per-source excerpt kept with a summary: enough to recognise it after the pin is gone. */
+    const MAX_SUMMARY_EXCERPT = 200;
+    const MAX_SUMMARY_SOURCES = 200;
+
+    /**
+     * The prompt the "copy prompt" mode hands over.
+     *
+     * `{{sources}}` is where the selected passages go. The rest is deliberately strict about
+     * grounding: a summary that invents material is worse than no summary, because it gets
+     * filed as an asset and trusted later.
+     */
+    const DEFAULT_SUMMARY_PROMPT = `你是一个只基于给定材料写作的助理。下面是从我的对话里固定下来的片段，每条都带来源编号。
+
+任务：把它们综合成一篇结构化的总结。
+
+要求：
+1. **只使用下面的片段**，不要引入片段之外的事实、常识补充或猜测。
+2. 片段可能零散、重复或互相矛盾：合并重复，矛盾处并列说明，不要替我裁决。
+3. 保留关键细节（数字、条件、结论），删掉寒暄与过程性废话。
+4. 用 markdown 输出：先一段 2-3 句的概览，再按主题分点；每个要点末尾用 [来源 n] 标注依据。
+5. 如果片段不足以支撑某个结论，直接写"材料不足"，不要补全。
+6. 不要输出"好的""以下是总结"这类开场白，直接给正文。
+
+下面是片段：
+
+{{sources}}`;
+
+    /** One source record as stored with a summary. */
+    function normalizeSummarySource(value) {
+      if (!backupObject(value)) return null;
+      const sessionId = backupString(value.sessionId, 200);
+      const pinId = backupString(value.pinId, 200);
+      if (sessionId === '' || pinId === '') return null;
+      return {
+        sessionId,
+        pinId,
+        sessionTitle: backupString(value.sessionTitle, MAX_SUMMARY_TITLE),
+        turn: backupNumber(value.turn, 0),
+        excerpt: backupString(value.excerpt, MAX_SUMMARY_EXCERPT),
+        capturedAt: backupNumber(value.capturedAt, 0),
+      };
+    }
+
+    /** One summary record; `body` is the only required content field. */
+    function normalizeSummary(value) {
+      if (!backupObject(value)) return null;
+      const id = backupString(value.id, 200);
+      if (id === '') return null;
+      const body = backupString(value.body, MAX_SUMMARY_BODY);
+      if (body === '') return null;
+      const sources = [];
+      for (const raw of Array.isArray(value.sources) ? value.sources : []) {
+        const source = normalizeSummarySource(raw);
+        if (source) sources.push(source);
+        if (sources.length >= MAX_SUMMARY_SOURCES) break;
+      }
+      return {
+        id,
+        title: backupString(value.title, MAX_SUMMARY_TITLE) || '未命名总结',
+        body,
+        createdAt: backupNumber(value.createdAt, Date.now()),
+        editedAt: backupNumber(value.editedAt, 0) || 0,
+        model: backupString(value.model, 80),
+        draft: value.draft === true,
+        sources,
+      };
+    }
+
+    /** The whole summaries key, tolerant of anything on disk. */
+    function normalizeSummariesState(raw) {
+      const source = backupObject(raw) && Array.isArray(raw.items) ? raw.items : [];
+      const items = [];
+      const seen = new Set();
+      for (const value of source) {
+        const summary = normalizeSummary(value);
+        if (!summary || seen.has(summary.id)) continue;
+        seen.add(summary.id);
+        items.push(summary);
+        if (items.length >= MAX_SUMMARIES) break;
+      }
+      return { version: SUMMARIES_VERSION, items };
+    }
+
+    /**
+     * The summary assets store.
+     *
+     * Small on purpose: summaries are written wholesale (one key) and read as a list, so a store
+     * with `add` / `update` / `remove` / `reload` is all the rest of the plugin needs.
+     */
+    function createSummaryStore() {
+      let state = normalizeSummariesState(readJson(SUMMARIES_KEY, null));
+      const listeners = new Set();
+      const notify = () => {
+        for (const listener of listeners) {
+          try {
+            listener();
+          } catch (error) {
+            console.error('[dsh-pins] 总结订阅者出错', error);
+          }
+        }
+      };
+      const write = (next) => {
+        state = next;
+        let ok = true;
+        try {
+          globalThis.localStorage?.setItem(SUMMARIES_KEY, JSON.stringify(state));
+        } catch (error) {
+          ok = false;
+          console.error('[dsh-pins] 保存总结失败', error);
+        }
+        notify();
+        return ok;
+      };
+      return {
+        subscribe(listener) {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        items() {
+          return state.items;
+        },
+        get(id) {
+          return state.items.find((item) => item.id === id) ?? null;
+        },
+        add(summary) {
+          const normalized = normalizeSummary(summary);
+          if (!normalized) return null;
+          return write({ ...state, items: [normalized, ...state.items] }) ? normalized : null;
+        },
+        update(id, patch) {
+          const current = state.items.find((item) => item.id === id);
+          if (!current) return null;
+          const next = normalizeSummary({ ...current, ...patch, id, editedAt: Date.now() });
+          if (!next) return null;
+          return write({ ...state, items: state.items.map((item) => (item.id === id ? next : item)) }) ? next : null;
+        },
+        remove(id) {
+          if (!state.items.some((item) => item.id === id)) return false;
+          return write({ ...state, items: state.items.filter((item) => item.id !== id) });
+        },
+        /** Re-read from storage, for paths that wrote the key by hand (import). */
+        reload() {
+          state = normalizeSummariesState(readJson(SUMMARIES_KEY, null));
+          notify();
+          return state;
+        },
+      };
+    }
+
+    const summaryStore = createSummaryStore();
+
+    /** The template in use: the user's edit if there is one, else the shipped default. */
+    function readPromptTemplate() {
+      const saved = readJson(PROMPT_KEY, null);
+      return typeof saved === 'string' && saved.trim() !== '' ? saved : DEFAULT_SUMMARY_PROMPT;
+    }
+
+    /** Save (or clear, when empty) the edited template. The default is never deleted. */
+    function savePromptTemplate(text) {
+      const value = typeof text === 'string' ? text : '';
+      try {
+        if (value.trim() === '') globalThis.localStorage?.removeItem(PROMPT_KEY);
+        else globalThis.localStorage?.setItem(PROMPT_KEY, JSON.stringify(value));
+        return true;
+      } catch (error) {
+        console.error('[dsh-pins] 保存提示词失败', error);
+        return false;
+      }
+    }
+
+    /** One numbered source block: where it came from, then the passage. */
+    function summarySourceBlock(source, index) {
+      const where = source?.turn ? ` · 第 ${source.turn} 轮` : '';
+      return [`[来源 ${index}] 会话「${source?.sessionTitle || '未命名'}」${where}`, '"""', String(source?.text ?? '').trim(), '"""'].join('\n');
+    }
+
+    /**
+     * Fill the template with the selected passages.
+     *
+     * The placeholder is honoured when present; when the user deletes it the blocks are appended
+     * rather than dropped — editing the prompt must not silently discard the material.
+     */
+    function buildSummaryPrompt(template, sources) {
+      const blocks = (Array.isArray(sources) ? sources : []).map((source, index) => summarySourceBlock(source, index + 1)).join('\n\n');
+      const base = typeof template === 'string' && template.trim() !== '' ? template : DEFAULT_SUMMARY_PROMPT;
+      if (base.includes('{{sources}}')) return base.replace('{{sources}}', blocks);
+      return `${base.trimEnd()}\n\n${blocks}`;
+    }
+
+    /** A title guess from the body: first non-empty line, trimmed to the title cap. */
+    function suggestSummaryTitle(body) {
+      const first = String(body ?? '')
+        .split('\n')
+        .map((line) => line.replace(/^[#>*\-\s]+/, '').trim())
+        .find((line) => line !== '');
+      const title = (first ?? '').slice(0, 40).trim();
+      return title === '' ? '未命名总结' : first.length > 40 ? `${title}…` : title;
     }
 
     //#endregion
@@ -7760,7 +8005,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             return;
           }
           const local = readJson(STATE_KEY, null);
-          const plan = planImport(parsed.backup, { sessions: backupObject(local) ? local.sessions ?? {} : {} });
+          const plan = planImport(parsed.backup, { sessions: backupObject(local) ? local.sessions ?? {} : {}, summaries: summaryStore.items() });
           setPending({ backup: parsed.backup, plan, stats: parsed.stats, fileName: file.name });
           setOverwrite(new Set());
           setImportPrefs(false);
@@ -7804,6 +8049,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           source: pending.fileName,
           // The denominator: without it, "added 5" cannot be read against the file's size.
           file: { sessions: pending.stats.sessions, pins: pending.stats.pins },
+          summaries: { added: pending.plan.summaryAdd.length, duplicates: pending.plan.summaryDuplicates, conflicts: pending.plan.summaryConflicts },
           stats: {
             added: result.added,
             overwritten: result.overwritten,

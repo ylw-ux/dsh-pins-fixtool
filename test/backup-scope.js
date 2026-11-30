@@ -34,6 +34,7 @@ const readJson = (key, fallback) => {
   return fallback;
 };
 const store = { extraTags: () => ['待整理'], getMode: () => 'session' };
+const summaryStore = { items: () => [] };
 let barMode = 'both';
 let pinHoverOn = true;
 let shortcutOn = false;
