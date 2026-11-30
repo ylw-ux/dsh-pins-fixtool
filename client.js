@@ -6546,10 +6546,10 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           h(
             'div',
             { className: 'summary-head' },
-            h('b', { className: 'summary-title' }, editing ? '重新生成' : '生成总结'),
+            h('b', { className: 'summary-title' }, editing ? '重新生成：粘贴新的回复' : '粘贴 AI 的回复'),
             h('button', { type: 'button', className: 'mini', onClick: close, title: '关闭（Esc）' }, '✕'),
           ),
-          h('div', { className: 'summary-sub' }, `已选 ${(current.sources ?? []).length} 条片段，提示词已复制到剪贴板`),
+          h('div', { className: 'summary-sub' }, `提示词已复制（${(current.sources ?? []).length} 条片段）。把它粘到你常用的 AI 里，再把 AI 给出的总结粘到下面，点保存即可。`),
           h('details', { className: 'summary-prompt' }, h('summary', null, '查看提示词'), h('pre', null, current.prompt)),
           h('div', { className: 'summary-actions' }, h('button', { type: 'button', className: 'mini', onClick: () => copyText(current.prompt, '已复制提示词') }, '重新复制提示词')),
           h('input', { className: 'summary-title-input', value: title, placeholder: '标题（留空则取正文第一行）', onChange: (event) => setTitle(event.target.value) }),
@@ -7688,6 +7688,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const switchMode = (next) => {
         setMode(next);
         store.setMode(next);
+        // Selection only exists in 「全部」: every card there belongs to a visible group, so a
+        // tick can never hide behind a view the user just left.
+        if (next !== 'all') setSelectionActive(false);
       };
 
       /**
@@ -7904,7 +7907,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             h('span', { className: 'tool-icon' }, '⇅'),
             SORT_LABELS[sort],
           ),
-          mode !== 'summaries'
+          mode === 'all'
             ? h(
                 'button',
                 { type: 'button', className: 'tool', title: '进入选择模式：勾选片段生成总结', onClick: () => setSelectionActive(true) },
@@ -8081,7 +8084,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         body = h(SummaryList, {
           onOpen: (id) => openSummaryModal({ kind: 'view', id }),
           onCreate: () => {
-            switchMode('session');
+            switchMode('all');
             setSelectionActive(true);
           },
         });
@@ -9014,9 +9017,15 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 // child clickable (`overlayLayer > *`), so anything that spans the
                 // frame here would swallow every click and every scroll in the
                 // app. The bar and the pill carry their own hit area instead.
-                h(Guard, { label: '浮条' }, h(FloatingActions, { context })),
-                // The modal renders nothing unless it is open, so it adds no always-on layer.
-                h(SummaryModal),
+                // A Fragment, not an element: the overlay layer makes each direct child a
+                // full-frame hit area, so the wrapper must add no node of its own.
+                h(
+                  React.Fragment,
+                  null,
+                  h(Guard, { label: '浮条' }, h(FloatingActions, { context })),
+                  // The modal renders nothing unless it is open, so it adds no always-on layer.
+                  h(SummaryModal),
+                ),
               ),
             ),
           );
