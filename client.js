@@ -5584,7 +5584,16 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         temperature: Math.max(0, Math.min(2, backupNumber(config.temperature, 0.3))),
         maxTokens: Math.max(0, Math.min(8000, backupNumber(config.maxTokens, 1200))),
         rememberKey: config.rememberKey === true,
+        format: guessApiFormat(config.format !== '' ? config.format : raw?.endpoint),
       };
+    }
+
+    /** `openai` | `anthropic`; an unknown/blank value is guessed from the endpoint. */
+    function guessApiFormat(value) {
+      const text = String(value ?? '').trim().toLowerCase();
+      if (text === 'anthropic') return 'anthropic';
+      if (text === 'openai') return 'openai';
+      return text.includes('anthropic') || text.endsWith('/messages') ? 'anthropic' : 'openai';
     }
 
     function saveApiConfig(patch) {
@@ -5595,6 +5604,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         temperature: Math.max(0, Math.min(2, backupNumber(next.temperature, 0.3))),
         maxTokens: Math.max(0, Math.min(8000, backupNumber(next.maxTokens, 1200))),
         rememberKey: next.rememberKey === true,
+        format: guessApiFormat(next.format),
       });
       return true;
     }
@@ -5627,6 +5637,75 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     function apiConfigured() {
       const config = readApiConfig();
       return config.endpoint !== '' && config.model !== '' && readApiKey() !== '';
+    }
+
+    /** A readable error for a failed HTTP status; the UI shows this text verbatim. */
+    function apiErrorFor(status, bodyText) {
+      const detail = (() => {
+        try {
+          const parsed = JSON.parse(bodyText);
+          return String(parsed?.error?.message ?? parsed?.message ?? '');
+        } catch {
+          return '';
+        }
+      })();
+      const suffix = detail ? `（${detail.slice(0, 120)}）` : '';
+      if (status === 401 || status === 403) return new Error(`key 无效或没有权限${suffix}`);
+      if (status === 404) return new Error(`地址不对（404）：确认端点包含完整路径${suffix}`);
+      if (status === 413) return new Error(`内容太长，被服务端拒绝${suffix}`);
+      if (status === 429) return new Error(`被限流了（429），稍等再试${suffix}`);
+      if (status >= 500) return new Error(`服务端错误（${status}），稍后重试${suffix}`);
+      return new Error(`请求失败（${status}）${suffix}`);
+    }
+
+    /**
+     * One summarization request.
+     *
+     * Two wire formats, because an endpoint's format is a property of the endpoint: DeepSeek's
+     * Anthropic-compatible URL is the standard example of a key that works there and nowhere
+     * else. No streaming, no tools, no model routing — one prompt in, one block of text out.
+     */
+    async function requestSummary(config, key, prompt, signal) {
+      const format = guessApiFormat(config.format || config.endpoint);
+      const endpoint = String(config.endpoint ?? '').trim();
+      if (endpoint === '') throw new Error('还没有填 API 地址');
+      const headers = { 'content-type': 'application/json' };
+      let body;
+      if (format === 'anthropic') {
+        headers['x-api-key'] = key;
+        headers['anthropic-version'] = '2023-06-01';
+        // Browser callers must opt in explicitly; without it the API refuses cross-origin.
+        headers['anthropic-dangerous-direct-browser-access'] = 'true';
+        body = {
+          model: config.model,
+          max_tokens: config.maxTokens,
+          temperature: config.temperature,
+          messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
+        };
+      } else {
+        headers.authorization = `Bearer ${key}`;
+        body = {
+          model: config.model,
+          temperature: config.temperature,
+          max_tokens: config.maxTokens,
+          messages: [{ role: 'user', content: prompt }],
+        };
+      }
+      const response = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(body), signal });
+      const text = await response.text();
+      if (!response.ok) throw apiErrorFor(response.status, text);
+      let data = null;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        throw new Error('返回的内容不是 JSON：检查地址是否指向了网页而不是 API');
+      }
+      const content =
+        format === 'anthropic'
+          ? (Array.isArray(data?.content) ? data.content.filter((part) => part?.type === 'text').map((part) => part.text).join('') : '')
+          : String(data?.choices?.[0]?.message?.content ?? '');
+      if (content.trim() === '') throw new Error('模型没有返回正文（可能只回了思考过程或空内容）');
+      return content.trim();
     }
 
     /** One source record as stored with a summary. */
@@ -8821,6 +8900,17 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         h(
           'div',
           { className: 'row' },
+          h('span', { className: 'k' }, '格式'),
+          h(
+            'select',
+            { className: 'api-input', value: apiDraft.format, onChange: (event) => setApiDraft({ ...apiDraft, format: event.target.value }) },
+            h('option', { value: 'openai' }, 'OpenAI 兼容（/chat/completions）'),
+            h('option', { value: 'anthropic' }, 'Anthropic 兼容（/v1/messages）'),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'row' },
           h('span', { className: 'k' }, '模型'),
           h('input', { className: 'api-input', value: apiDraft.model, placeholder: '例如 deepseek-chat', onChange: (event) => setApiDraft({ ...apiDraft, model: event.target.value }) }),
         ),
@@ -8849,7 +8939,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               type: 'button',
               className: 'mini',
               onClick: () => {
-                saveApiConfig({ endpoint: apiDraft.endpoint, model: apiDraft.model, temperature: apiDraft.temperature, maxTokens: apiDraft.maxTokens, rememberKey: apiDraft.rememberKey });
+                saveApiConfig({ endpoint: apiDraft.endpoint, model: apiDraft.model, temperature: apiDraft.temperature, maxTokens: apiDraft.maxTokens, rememberKey: apiDraft.rememberKey, format: apiDraft.format });
                 const ok = saveApiKey(apiDraft.key, apiDraft.rememberKey);
                 setReport({ ok, message: ok ? (apiConfigured() ? 'API 设置已保存' : '已保存，但还没配全（地址 / 模型 / key 都要有）') : '保存失败：存储写不进去' });
               },
