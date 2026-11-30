@@ -6508,6 +6508,109 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       return () => summaryUiListeners.delete(listener);
     }
 
+    /** Send one prompt per run; a second click while one is running is refused, not queued. */
+    const SUMMARY_PROMPT_BUDGET = 24000;
+    const summaryTaskState = { items: [] };
+    const summaryTaskListeners = new Set();
+
+    function notifySummaryTasks() {
+      for (const listener of summaryTaskListeners) listener();
+    }
+
+    function subscribeSummaryTasks(listener) {
+      summaryTaskListeners.add(listener);
+      return () => summaryTaskListeners.delete(listener);
+    }
+
+    function runningSummaryTask() {
+      return summaryTaskState.items.find((task) => task.status === 'running') ?? null;
+    }
+
+    /**
+     * Run one generation in the background.
+     *
+     * The state lives here, not in a component: switching views or closing the panel must not
+     * lose a request that already costs money. Cancel is an AbortController, so it actually
+     * stops the call instead of only hiding it.
+     */
+    function startSummaryTask(sources, prompt) {
+      if (runningSummaryTask()) {
+        announce('已经有一条总结在生成中，先等它结束或取消它', 'error');
+        return null;
+      }
+      if (!apiConfigured()) {
+        announce('API 还没配全（地址 / 模型 / key）', 'error');
+        return null;
+      }
+      if (String(prompt).length > SUMMARY_PROMPT_BUDGET) {
+        announce(`所选片段约 ${String(prompt).length} 字，超过 ${SUMMARY_PROMPT_BUDGET} 字上限：少选几条再试`, 'error');
+        return null;
+      }
+      const config = readApiConfig();
+      const task = {
+        id: newId(),
+        status: 'running',
+        startedAt: Date.now(),
+        sources,
+        prompt,
+        error: '',
+        controller: new AbortController(),
+      };
+      summaryTaskState.items = [task, ...summaryTaskState.items];
+      notifySummaryTasks();
+      void (async () => {
+        try {
+          const body = await requestSummary(config, readApiKey(), prompt, task.controller.signal);
+          summaryTaskState.items = summaryTaskState.items.filter((item) => item.id !== task.id);
+          notifySummaryTasks();
+          const saved = summaryStore.add({
+            id: newId(),
+            title: suggestSummaryTitle(body),
+            body,
+            createdAt: Date.now(),
+            model: config.model,
+            draft: true,
+            sources,
+          });
+          if (saved) {
+            openSummaryModal({ kind: 'view', id: saved.id });
+            announce('总结已生成（草稿）：看完点「保存」', 'info');
+          } else {
+            announce('总结生成了，但保存失败：存储写不进去', 'error');
+          }
+        } catch (error) {
+          if (error?.name === 'AbortError' || task.controller.signal.aborted) {
+            summaryTaskState.items = summaryTaskState.items.filter((item) => item.id !== task.id);
+          } else {
+            task.status = 'error';
+            task.error =
+              error?.message === 'Failed to fetch'
+                ? '连不上：可能是网络问题，或被浏览器的 CORS 拦住了。先用「复制提示词」也能正常使用。'
+                : String(error?.message ?? error);
+          }
+          notifySummaryTasks();
+        }
+      })();
+      return task;
+    }
+
+    function cancelSummaryTask(id) {
+      const task = summaryTaskState.items.find((item) => item.id === id);
+      if (task) task.controller.abort();
+    }
+
+    function dismissSummaryTask(id) {
+      summaryTaskState.items = summaryTaskState.items.filter((item) => item.id !== id);
+      notifySummaryTasks();
+    }
+
+    function retrySummaryTask(id) {
+      const task = summaryTaskState.items.find((item) => item.id === id);
+      if (!task) return;
+      dismissSummaryTask(id);
+      startSummaryTask(task.sources, task.prompt);
+    }
+
     /** Two lines of metadata shared by the list card and the modal header. */
     function summaryMetaLine(item) {
       const when = new Date(item.createdAt || Date.now());
@@ -6520,6 +6623,14 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     function SummaryList({ onOpen, onCreate }) {
       const [items, setItems] = React.useState(() => summaryStore.items());
       React.useEffect(() => summaryStore.subscribe(() => setItems(summaryStore.items())), []);
+      const [tasks, setTasks] = React.useState(() => summaryTaskState.items);
+      React.useEffect(() => subscribeSummaryTasks(() => setTasks(summaryTaskState.items)), []);
+      const [now, setNow] = React.useState(() => Date.now());
+      React.useEffect(() => {
+        if (!tasks.some((task) => task.status === 'running')) return undefined;
+        const timer = window.setInterval(() => setNow(Date.now()), 1000);
+        return () => window.clearInterval(timer);
+      }, [tasks]);
       if (items.length === 0) {
         return h(
           'div',
@@ -6532,6 +6643,24 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       return h(
         'div',
         { className: 'scroll' },
+        tasks.map((task) =>
+          h(
+            'div',
+            { key: task.id, className: 'summary-card is-task' },
+            task.status === 'running'
+              ? h('b', { className: 'summary-title' }, `生成中 · ${Math.max(0, Math.round((now - task.startedAt) / 1000))} 秒`)
+              : h('b', { className: 'summary-title' }, '生成失败'),
+            task.status === 'running'
+              ? h('div', { className: 'summary-actions' }, h('button', { type: 'button', className: 'mini', onClick: () => cancelSummaryTask(task.id) }, '取消'))
+              : h(
+                  'div',
+                  { className: 'summary-actions' },
+                  h('div', { className: 'summary-meta' }, task.error),
+                  h('button', { type: 'button', className: 'mini', onClick: () => retrySummaryTask(task.id) }, '重试'),
+                  h('button', { type: 'button', className: 'mini', onClick: () => dismissSummaryTask(task.id) }, '删除'),
+                ),
+          ),
+        ),
         h(
           'div',
           { className: 'tools' },
@@ -6635,6 +6764,17 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             h(
               'div',
               { className: 'summary-actions' },
+              item.draft
+                ? h('button', {
+                    type: 'button',
+                    className: 'mini primary',
+                    onClick: () => {
+                      summaryStore.update(item.id, { draft: false });
+                      announce('已保存这条总结', 'info');
+                      close();
+                    },
+                  }, '保存')
+                : null,
               h('button', { type: 'button', className: 'mini', onClick: () => copyText(item.body, '已复制总结正文') }, '复制正文'),
               h('button', { type: 'button', className: 'mini', onClick: () => openSummaryModal({ kind: 'paste', prompt: buildSummaryPrompt(readPromptTemplate(), item.sources.map((source) => ({ sessionTitle: source.sessionTitle, turn: source.turn, text: source.excerpt }))), sources: item.sources, editing: item }) }, '重新生成'),
               h('button', {
@@ -7821,9 +7961,16 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           readPromptTemplate(),
           sources.map((source) => ({ sessionTitle: source.sessionTitle, turn: source.turn, text: source.text })),
         );
+        setSelectionActive(false);
+        if (apiConfigured()) {
+          // No forced navigation later: this switch is the "生成中的临时条目" the user asked
+          // for, and the task card lives in that list with its own cancel button.
+          switchMode('summaries');
+          startSummaryTask(sources, prompt);
+          return;
+        }
         copyText(prompt, `已复制提示词（${sources.length} 条片段）`);
         openSummaryModal({ kind: 'paste', prompt, sources });
-        setSelectionActive(false);
       };
 
       const switchMode = (next) => {
