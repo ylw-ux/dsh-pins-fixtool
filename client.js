@@ -736,7 +736,7 @@ window.__ModuleLoader__.load({
         let failure = '';
         try {
           if (globalThis.localStorage === undefined) throw new Error('localStorage unavailable');
-          globalThis.localStorage.setItem(STATE_KEY, JSON.stringify(data));
+          globalThis.localStorage.setItem(STATE_KEY, JSON.stringify(compactData(data)));
           globalThis.localStorage.setItem(MODE_KEY, JSON.stringify(data.mode));
         } catch (error) {
           failure = describeFailure(error);
@@ -966,7 +966,7 @@ window.__ModuleLoader__.load({
             ...pin,
             // Display text keeps the selection's line breaks; the anchor keeps the
             // normalized form the locator and the search work in.
-            text: typeof pin.text === 'string' && pin.text !== '' ? pin.text : (pin.anchor?.quote ?? ''),
+            text: typeof pin.text === 'string' && pin.text !== '' ? pin.text : pinQuote(pin),
             id: newId(),
             pinnedAt: Date.now(),
           };
@@ -1079,8 +1079,8 @@ window.__ModuleLoader__.load({
      * - `raw` keeps the selection exactly as the DOM serialized it, line breaks
      *   and indentation included. It is the display text, the copy source, and the
      *   first choice when re-locating the passage.
-     * - `quote` is the whitespace-normalized form. It is the only basis for search,
-     *   tag matching, and de-duplication of the same passage.
+     * - `quote` (the whitespace-normalized form) is **derived**, never stored: `anchorQuote`
+     *   collapses `rawQuote` on read. Writing it too duplicated ~31% of an anchor's text.
      * - `block`, `lang`, and `partial` are facts only observable while the DOM is in
      *   front of us; they tell the renderer how to lay the passage out later.
      *
@@ -1112,12 +1112,9 @@ window.__ModuleLoader__.load({
       if (!sourceKey || sourceKey !== targetKey) return { ok: false, reason: 'multi' };
 
       const truncated = text.length > MAX_CHARS;
-      // Cut the raw selection first and normalize the cut, so the display text and the
-      // locator quote always describe the same characters. Slicing each in its own
-      // character space made the display form shorter than "the first MAX_CHARS" on
-      // whitespace-dense selections, and left the two pointing at different passages.
+      // Cut the raw selection first; the normalized locator quote is derived from it on read
+      // (`anchorQuote`), never stored twice.
       const rawQuote = truncated ? rawText.slice(0, MAX_CHARS) : rawText;
-      const quote = truncated ? rawQuote.replace(/\s+/g, ' ') : text;
 
       let offset = -1;
       let rawOffset = -1;
@@ -1167,7 +1164,6 @@ window.__ModuleLoader__.load({
           offset,
           rawOffset,
           rawLength: rawQuote.length,
-          quote,
           rawQuote,
           // Where this message sits inside its turn, so context order has a key that
           // works across every message kind. Read from the rows, because the engine's
@@ -1243,11 +1239,85 @@ window.__ModuleLoader__.load({
       if (typeof left.rawQuote === 'string' && typeof right.rawQuote === 'string') {
         return left.rawQuote === right.rawQuote;
       }
-      return (left.quote ?? '') !== '' && left.quote === right.quote;
+      const leftQuote = anchorQuote(left);
+      return leftQuote !== '' && leftQuote === anchorQuote(right);
     }
 
     /**
+     * The whitespace-normalized quote of an anchor, derived when it is not stored.
+     *
+     * Storing `quote` duplicated information: it is exactly `rawQuote` with runs of whitespace
+     * collapsed — what `readAnchor` used to write by hand. Readings go through this accessor so
+     * older pins (which still carry the field) and newer ones (which do not) behave identically.
+     */
+    function anchorQuote(anchor) {
+      if (typeof anchor?.quote === 'string' && anchor.quote !== '') return anchor.quote;
+      return typeof anchor?.rawQuote === 'string' ? anchor.rawQuote.replace(/\s+/g, ' ') : '';
+    }
+
+    /** The same derivation, for a whole pin. */
+    function pinQuote(pin) {
+      return anchorQuote(pin?.anchor);
+    }
+
+    /**
+     * Drop `anchor.quote` **only when it equals exactly what would be derived**.
+     *
+     * A pin written by an older version can hold a quote whose normalization differs. Dropping
+     * that would silently change the string the locator searches for, so the comparison comes
+     * first: compaction is provably lossless, not merely "lossless in theory".
+     */
+    function compactAnchor(anchor) {
+      if (!anchor || typeof anchor !== 'object') return anchor;
+      if (typeof anchor.quote !== 'string') return anchor;
+      const rawQuote = typeof anchor.rawQuote === 'string' ? anchor.rawQuote : '';
+      if (rawQuote === '') return anchor;
+      if (anchor.quote !== rawQuote.replace(/\s+/g, ' ')) return anchor;
+      const { quote, ...rest } = anchor;
+      return rest;
+    }
+
+    /** A pin as it should be stored: the same record, minus derivable anchor fields. */
+    function compactPin(pin) {
+      if (!pin || typeof pin !== 'object') return pin;
+      const anchor = compactAnchor(pin.anchor);
+      return anchor === pin.anchor ? pin : { ...pin, anchor };
+    }
+
+    /**
+     * Every pin in compact form, for serialization.
+     *
+     * Returns the original object when nothing changed, so a store with no legacy pins costs
+     * one shallow scan per commit and rewrites nothing.
+     */
+    function compactData(data) {
+      if (!data || typeof data !== 'object' || !data.sessions || typeof data.sessions !== 'object') return data;
+      let changed = false;
+      const sessions = {};
+      for (const [id, entry] of Object.entries(data.sessions)) {
+        const pins = Array.isArray(entry?.pins) ? entry.pins : null;
+        if (!pins) {
+          sessions[id] = entry;
+          continue;
+        }
+        let touched = false;
+        const next = pins.map((pin) => {
+          const compact = compactPin(pin);
+          if (compact !== pin) touched = true;
+          return compact;
+        });
+        if (touched) {
+          changed = true;
+          sessions[id] = { ...entry, pins: next };
+        } else {
+          sessions[id] = entry;
+        }
+      }
+      return changed ? { ...data, sessions } : data;
+    }
+    /**
      * How close a pin sits to one offset inside its message, in characters.
+
      *
      * Used to pick which pin a live selection refers to when one message holds
      * several: `Infinity` means "a different message, not a candidate".
@@ -1304,7 +1374,7 @@ window.__ModuleLoader__.load({
     function findOverlappingPin(pins, anchor) {
       const row = String(anchor?.flowKey ?? '');
       const start = Number(anchor?.offset);
-      const length = String(anchor?.quote ?? '').length;
+      const length = anchorQuote(anchor).length;
       if (row === '' || !Number.isFinite(start) || start < 0 || length <= 0) return null;
       const end = start + length;
       const node = String(anchor?.node ?? row);
@@ -1313,7 +1383,7 @@ window.__ModuleLoader__.load({
         if (!other || String(other.flowKey ?? '') !== row) continue;
         if (String(other.node ?? other.flowKey ?? '') !== node) continue;
         const otherStart = Number(other.offset);
-        const otherLength = String(other.quote ?? '').length;
+        const otherLength = anchorQuote(other).length;
         if (!Number.isFinite(otherStart) || otherStart < 0 || otherLength <= 0) continue;
         if (start < otherStart + otherLength && otherStart < end) return pin;
       }
@@ -1332,7 +1402,7 @@ window.__ModuleLoader__.load({
       for (const pin of pins ?? []) {
         const anchor = pin?.anchor;
         const start = Number(anchor?.offset);
-        const length = String(anchor?.quote ?? '').length;
+        const length = anchorQuote(anchor).length;
         if (!Number.isFinite(start) || start < 0 || length <= 0) continue;
         const key = `${String(anchor.flowKey ?? '')}\u0000${String(anchor.node ?? anchor.flowKey ?? '')}`;
         const rows = byNode.get(key);
@@ -1587,7 +1657,7 @@ window.__ModuleLoader__.load({
         const index = cachedIndex(row);
         const anchor = pin?.anchor ?? {};
         const rawQuote = typeof anchor.rawQuote === 'string' && anchor.rawQuote !== '' ? anchor.rawQuote : '';
-        const normQuote = typeof anchor.quote === 'string' ? anchor.quote : '';
+        const normQuote = anchorQuote(anchor);
         if (rawQuote === '' && normQuote === '') return { range: null, verdict: 'message' };
 
         const hint = typeof anchor.offset === 'number' && anchor.offset >= 0 ? anchor.offset : -1;
@@ -3770,8 +3840,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               record =
                 existing ??
                 store.add(target, {
-                  // `text` is the display form (line breaks kept); `anchor.quote`
-                  // stays the normalized form the locator and search rely on.
+                  // `text` is the display form (line breaks kept); the normalized quote the
+                  // locator and search use is derived from `anchor.rawQuote` on read.
                   text: current.text,
                   tags: [],
                   anchor: { ...current.anchor, sessionId: String(target) },
@@ -4555,7 +4625,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           for (const pin of group.pins) {
             lines.push(`### ${pinOrigin(pin, '') || '片段'}`);
             lines.push('');
-            lines.push(quoteBlock(pin.text ?? pin.anchor?.quote ?? ''));
+            lines.push(quoteBlock(pin.text ?? pinQuote(pin)));
             lines.push('');
             const meta = [];
             if (Array.isArray(pin.tags) && pin.tags.length > 0) meta.push(`标签：${pin.tags.map((tag) => `#${tag}`).join(' ')}`);
@@ -4728,6 +4798,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         if (text !== '') anchor[field] = text;
       }
       if (typeof anchor.flowKey !== 'string' || anchor.flowKey === '') return null;
+      // The file always carries `quote`: an older version reads it, and a person reading the
+      // backup should not have to collapse whitespace in their head.
+      if (typeof anchor.quote !== 'string' || anchor.quote === '') anchor.quote = anchorQuote(anchor);
       if (typeof anchor.quote !== 'string' || anchor.quote === '') return null;
       return anchor;
     }
@@ -4744,7 +4817,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const anchor = backupAnchor(value.anchor);
       if (anchor === null) return { ok: false, reason: 'no-anchor' };
       const rawText = backupString(value.text, 0);
-      const text = rawText === '' ? backupString(anchor.quote, 0) : rawText;
+      const text = rawText === '' ? anchorQuote(anchor) : rawText;
       const cut = text.length > BACKUP_MAX_TEXT;
       return {
         ok: true,
@@ -4943,7 +5016,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     function contentSignatureOf(pin) {
       const anchor = pin?.anchor ?? {};
       return CONTENT_FIELDS.map((field) => {
-        const value = anchor[field];
+        // `quote` may be stored or derived; compare the derived form so a legacy record and its
+        // compacted twin are the same passage, not a conflict.
+        const value = field === 'quote' ? anchorQuote(anchor) : anchor[field];
         return value === undefined || value === null ? '' : String(value);
       }).join('\u0000');
     }
@@ -4961,7 +5036,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     /** Fallback identity for files written before offsets were recorded: same row, same words. */
     function textKeyOf(sessionId, pin) {
       const anchor = pin?.anchor ?? {};
-      const text = typeof anchor.rawQuote === 'string' && anchor.rawQuote !== '' ? anchor.rawQuote : anchor.quote;
+      const text = typeof anchor.rawQuote === 'string' && anchor.rawQuote !== '' ? anchor.rawQuote : anchorQuote(anchor);
       if (typeof anchor.flowKey !== 'string' || anchor.flowKey === '') return '';
       if (typeof text !== 'string' || text === '') return '';
       return `${sessionId}\u0000${anchor.flowKey}\u0000${text}`;
@@ -4971,8 +5046,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     function diffPins(local, incoming) {
       const rows = [];
       for (const field of CONTENT_FIELDS) {
-        const left = local?.anchor?.[field];
-        const right = incoming?.anchor?.[field];
+        const left = field === 'quote' ? anchorQuote(local?.anchor) : local?.anchor?.[field];
+        const right = field === 'quote' ? anchorQuote(incoming?.anchor) : incoming?.anchor?.[field];
         if (String(left ?? '') !== String(right ?? '')) rows.push({ field, local: left ?? '', incoming: right ?? '' });
       }
       const leftTags = (local?.tags ?? []).join('\u0000');
@@ -5120,14 +5195,14 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         };
 
         for (const row of plan.add ?? []) {
-          entryFor(row.sessionId).pins = [...entryFor(row.sessionId).pins, row.pin];
+          entryFor(row.sessionId).pins = [...entryFor(row.sessionId).pins, compactPin(row.pin)];
           counts.added += 1;
         }
         for (const conflict of plan.conflicts ?? []) {
           if (!overwrite.has(`${conflict.sessionId}\u0000${conflict.local.id}`)) continue;
           const entry = sessions[String(conflict.sessionId)];
           if (!entry) continue;
-          entry.pins = entry.pins.map((pin) => (pin.id === conflict.local.id ? { ...conflict.incoming } : pin));
+          entry.pins = entry.pins.map((pin) => (pin.id === conflict.local.id ? compactPin(conflict.incoming) : pin));
           counts.overwritten += 1;
         }
         for (const merge of plan.mergeTags ?? []) {

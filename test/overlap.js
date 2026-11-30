@@ -26,7 +26,7 @@ function extract(name) {
 }
 
 const factory = new Function(
-  `${extract('findOverlappingPin')}\n${extract('countOverlappingPins')}\nreturn { findOverlappingPin, countOverlappingPins };`,
+  `${extract('anchorQuote')}\n${extract('findOverlappingPin')}\n${extract('countOverlappingPins')}\nreturn { findOverlappingPin, countOverlappingPins };`,
 );
 const { findOverlappingPin, countOverlappingPins } = factory();
 
@@ -67,4 +67,6 @@ for (const [name, ok, detail] of results) console.log(`${ok ? 'PASS' : 'FAIL'}  
 const failed = results.filter(([, ok]) => !ok).length;
 console.log(failed === 0 ? '\n全部通过' : `\n${failed} 项失败`);
 process.exit(failed === 0 ? 0 : 1);
+
+
 

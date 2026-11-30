@@ -41,7 +41,8 @@ const readPanelManagerHeight = () => 200;
 `;
 
 const api = sandbox(
-  ['normalizeTag', 'normalizeSort', 'backupObject', 'backupNumber', 'backupString', 'backupTags', 'backupAnchor', 'backupPin', 'backupSession', 'buildBackup'],
+  ['normalizeTag', 'normalizeSort', 'backupObject', 'backupNumber', 'backupString', 'backupTags', 'anchorQuote',
+    'backupAnchor', 'backupPin', 'backupSession', 'buildBackup'],
   {
     preamble: PREAMBLE,
     constants: [

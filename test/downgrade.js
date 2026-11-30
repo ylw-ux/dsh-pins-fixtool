@@ -8,7 +8,8 @@ const { sandbox, createSuite } = require('./lib');
 
 const api = sandbox(
   ['normalizeTag', 'normalizeSort', 'backupObject',
-  'backupNumber', 'backupString', 'backupTags', 'backupAnchor', 'backupPin', 'backupSession', 'parseBackup'],
+  'backupNumber', 'backupString', 'backupTags', 'anchorQuote',
+    'backupAnchor', 'backupPin', 'backupSession', 'parseBackup'],
   {
     constants: [
       'BACKUP_FORMAT',

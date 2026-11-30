@@ -14,6 +14,7 @@ const api = sandbox(
   'backupNumber',
     'backupString',
     'backupTags',
+    'anchorQuote',
     'backupAnchor',
     'backupPin',
     'backupSession',
