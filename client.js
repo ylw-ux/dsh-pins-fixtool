@@ -5582,7 +5582,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         endpoint: backupString(config.endpoint, 400),
         model: backupString(config.model, 120),
         temperature: Math.max(0, Math.min(2, backupNumber(config.temperature, 0.3))),
-        maxTokens: Math.max(0, Math.min(8000, backupNumber(config.maxTokens, 1200))),
+        maxTokens: Math.max(0, Math.min(16000, backupNumber(config.maxTokens, 4096))),
         rememberKey: config.rememberKey === true,
         format: guessApiFormat(config.format !== '' ? config.format : raw?.endpoint),
       };
@@ -5602,7 +5602,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         endpoint: backupString(next.endpoint, 400),
         model: backupString(next.model, 120),
         temperature: Math.max(0, Math.min(2, backupNumber(next.temperature, 0.3))),
-        maxTokens: Math.max(0, Math.min(8000, backupNumber(next.maxTokens, 1200))),
+        maxTokens: Math.max(0, Math.min(16000, backupNumber(next.maxTokens, 4096))),
         rememberKey: next.rememberKey === true,
         format: guessApiFormat(next.format),
       });
@@ -5679,14 +5679,14 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         body = {
           model: config.model,
           max_tokens: config.maxTokens,
-          temperature: config.temperature,
           messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
         };
       } else {
         headers.authorization = `Bearer ${key}`;
+        // No temperature: some reasoning models reject it outright, and the provider default is
+        // a fine answer for a summary. One less field that can fail a request.
         body = {
           model: config.model,
-          temperature: config.temperature,
           max_tokens: config.maxTokens,
           messages: [{ role: 'user', content: prompt }],
         };
@@ -5704,7 +5704,17 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         format === 'anthropic'
           ? (Array.isArray(data?.content) ? data.content.filter((part) => part?.type === 'text').map((part) => part.text).join('') : '')
           : String(data?.choices?.[0]?.message?.content ?? '');
-      if (content.trim() === '') throw new Error('模型没有返回正文（可能只回了思考过程或空内容）');
+      if (content.trim() === '') {
+        const finish = String(data?.choices?.[0]?.finish_reason ?? '');
+        const reasoned = Boolean(data?.choices?.[0]?.message?.reasoning_content);
+        if (finish === 'length') {
+          throw new Error(
+            `回答被输出上限截断（${config.maxTokens} tokens）${reasoned ? '，思考过程把额度用完了' : ''}：把「输出上限」调大，或换用非思考模型（例如 deepseek-chat）`,
+          );
+        }
+        if (reasoned) throw new Error('这个模型只返回了思考过程，没有给正文：换用非思考模型（例如 deepseek-chat）再试');
+        throw new Error('模型没有返回正文（空内容）');
+      }
       return content.trim();
     }
 
@@ -9067,6 +9077,21 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           { className: 'row' },
           h('span', { className: 'k' }, 'Key'),
           h('input', { className: 'api-input', type: 'password', value: apiDraft.key, placeholder: 'sk-…', onChange: (event) => setApiDraft({ ...apiDraft, key: event.target.value }) }),
+        ),
+        h(
+          'div',
+          { className: 'row' },
+          h('span', { className: 'k' }, '输出上限'),
+          h('input', {
+            className: 'api-input',
+            type: 'number',
+            min: 256,
+            max: 16000,
+            step: 256,
+            value: apiDraft.maxTokens,
+            onChange: (event) => setApiDraft({ ...apiDraft, maxTokens: Number(event.target.value) || 0 }),
+          }),
+          h('span', { className: 'hint' }, '思考型模型要留够额度，否则正文会是空的'),
         ),
         h(
           'label',
