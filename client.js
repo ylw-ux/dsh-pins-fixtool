@@ -2924,6 +2924,7 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
 .summary-paste{min-height:180px;resize:vertical;line-height:1.6}
 
 /* Prompt editor on the settings page. */
+.dsh-pins-settings .api-input{flex:1;min-width:0;padding:4px 6px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:var(--dsw-font-xxs-strong-12)}
 .dsh-pins-settings .prompt-editor{width:100%;padding:8px;resize:vertical;
   border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);
   background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);
@@ -5566,6 +5567,67 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 下面是片段：
 
 {{sources}}`;
+
+    /**
+     * API mode settings. The endpoint + model live in local storage; the key does not, unless
+     * the user ticks "remember" — a credential in plain text deserves an explicit opt-in.
+     */
+    const API_SETTINGS_KEY = 'dsh-pins/api';
+    const API_SECRET_KEY = 'dsh-pins/api-key';
+
+    function readApiConfig() {
+      const raw = readJson(API_SETTINGS_KEY, null);
+      const config = backupObject(raw) ? raw : {};
+      return {
+        endpoint: backupString(config.endpoint, 400),
+        model: backupString(config.model, 120),
+        temperature: Math.max(0, Math.min(2, backupNumber(config.temperature, 0.3))),
+        maxTokens: Math.max(0, Math.min(8000, backupNumber(config.maxTokens, 1200))),
+        rememberKey: config.rememberKey === true,
+      };
+    }
+
+    function saveApiConfig(patch) {
+      const next = { ...readApiConfig(), ...(backupObject(patch) ? patch : {}) };
+      writeJson(API_SETTINGS_KEY, {
+        endpoint: backupString(next.endpoint, 400),
+        model: backupString(next.model, 120),
+        temperature: Math.max(0, Math.min(2, backupNumber(next.temperature, 0.3))),
+        maxTokens: Math.max(0, Math.min(8000, backupNumber(next.maxTokens, 1200))),
+        rememberKey: next.rememberKey === true,
+      });
+      return true;
+    }
+
+    /** The key: this tab's session storage first, then the remembered copy. */
+    function readApiKey() {
+      try {
+        return globalThis.localStorage?.getItem(API_SECRET_KEY) || globalThis.sessionStorage?.getItem(API_SECRET_KEY) || '';
+      } catch {
+        return '';
+      }
+    }
+
+    /** Always kept for this tab; persisted only when the user asked to remember it. */
+    function saveApiKey(value, remember) {
+      const key = typeof value === 'string' ? value.trim() : '';
+      try {
+        if (key === '') globalThis.sessionStorage?.removeItem(API_SECRET_KEY);
+        else globalThis.sessionStorage?.setItem(API_SECRET_KEY, key);
+        if (remember && key !== '') globalThis.localStorage?.setItem(API_SECRET_KEY, key);
+        else globalThis.localStorage?.removeItem(API_SECRET_KEY);
+        return true;
+      } catch (error) {
+        console.error('[dsh-pins] 保存 API key 失败', error);
+        return false;
+      }
+    }
+
+    /** True when a request could run; the generation button falls back to copy mode when false. */
+    function apiConfigured() {
+      const config = readApiConfig();
+      return config.endpoint !== '' && config.model !== '' && readApiKey() !== '';
+    }
 
     /** One source record as stored with a summary. */
     function normalizeSummarySource(value) {
@@ -8398,6 +8460,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const [busy, setBusy] = React.useState(false);
       const [report, setReport] = React.useState(null);
       const [promptDraft, setPromptDraft] = React.useState(() => readPromptTemplate());
+      const [apiDraft, setApiDraft] = React.useState(() => ({ ...readApiConfig(), key: readApiKey() }));
       const fileRef = React.useRef(null);
       const scopedSession = currentSessionId(context);
 
@@ -8745,6 +8808,56 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               ),
             )
           : null,
+        h(SettingHead, {
+          title: '总结 API',
+          hint: '填了地址、模型和 key 就直接调用（OpenAI 兼容的 /chat/completions）；没填则「生成总结」改为复制提示词。key 默认只存在这个标签页，勾选「记住」才会写入本机浏览器（明文，仅建议在自己的电脑上使用）。',
+        }),
+        h(
+          'div',
+          { className: 'row' },
+          h('span', { className: 'k' }, '地址'),
+          h('input', { className: 'api-input', value: apiDraft.endpoint, placeholder: 'https://api.example.com/v1/chat/completions', onChange: (event) => setApiDraft({ ...apiDraft, endpoint: event.target.value }) }),
+        ),
+        h(
+          'div',
+          { className: 'row' },
+          h('span', { className: 'k' }, '模型'),
+          h('input', { className: 'api-input', value: apiDraft.model, placeholder: '例如 deepseek-chat', onChange: (event) => setApiDraft({ ...apiDraft, model: event.target.value }) }),
+        ),
+        h(
+          'div',
+          { className: 'row' },
+          h('span', { className: 'k' }, 'Key'),
+          h('input', { className: 'api-input', type: 'password', value: apiDraft.key, placeholder: 'sk-…', onChange: (event) => setApiDraft({ ...apiDraft, key: event.target.value }) }),
+        ),
+        h(
+          'label',
+          { className: 'mini' },
+          h('input', {
+            type: 'checkbox',
+            checked: apiDraft.rememberKey,
+            onChange: (event) => setApiDraft({ ...apiDraft, rememberKey: event.target.checked }),
+          }),
+          ' 记住 key（明文存在本机浏览器）',
+        ),
+        h(
+          'div',
+          { className: 'row' },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'mini',
+              onClick: () => {
+                saveApiConfig({ endpoint: apiDraft.endpoint, model: apiDraft.model, temperature: apiDraft.temperature, maxTokens: apiDraft.maxTokens, rememberKey: apiDraft.rememberKey });
+                const ok = saveApiKey(apiDraft.key, apiDraft.rememberKey);
+                setReport({ ok, message: ok ? (apiConfigured() ? 'API 设置已保存' : '已保存，但还没配全（地址 / 模型 / key 都要有）') : '保存失败：存储写不进去' });
+              },
+            },
+            '保存 API 设置',
+          ),
+          h('span', { className: 'hint' }, apiConfigured() ? '已配置：生成时直接调用' : '未配置：生成时复制提示词'),
+        ),
         h(SettingHead, {
           title: '总结提示词',
           hint: '「复制提示词」模式用的模板。默认值随插件发布、永远可用；改坏了点「载入默认提示词」即可恢复。{{sources}} 决定片段插在哪里——删掉它时片段会追加在末尾，不会丢。',
