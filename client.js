@@ -404,7 +404,7 @@ window.__ModuleLoader__.load({
       if (typeof raw !== 'object' || raw === null) return data;
       if (raw.sessions && typeof raw.sessions === 'object') data.sessions = raw.sessions;
       if (Array.isArray(raw.order)) data.order = raw.order.filter((id) => typeof id === 'string');
-      data.mode = raw.mode === 'all' ? 'all' : 'session';
+      data.mode = raw.mode === 'all' ? 'all' : raw.mode === 'summaries' ? 'summaries' : 'session';
       data.sort = normalizeSort(raw.sort);
       return data;
     }
@@ -840,10 +840,10 @@ window.__ModuleLoader__.load({
         /** Whether the most recent mutating call reached local storage. */
         lastPersisted: true,
         getMode() {
-          return data.mode === 'all' ? 'all' : 'session';
+          return data.mode === 'all' ? 'all' : data.mode === 'summaries' ? 'summaries' : 'session';
         },
         setMode(mode) {
-          data.mode = mode === 'all' ? 'all' : 'session';
+          data.mode = mode === 'all' ? 'all' : mode === 'summaries' ? 'summaries' : 'session';
           api.lastPersisted = commit();
         },
         getSort() {
@@ -2872,6 +2872,63 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
 .dsh-pins-root .dsh-pins-card .note{margin-top:6px;padding:6px 8px;line-height:1.6;
   border-left:2px solid var(--dsw-alias-state-warn-primary);
   color:var(--dsw-alias-label-secondary);font-size:var(--dsw-font-xxxs-11-font-size,11px)}
+/* Selection bar: replaces the tools row, so "you are picking" is unmistakable. */
+.dsh-pins-root .selbar{gap:8px}
+.dsh-pins-root .selcount{flex:1;min-width:0;font-size:var(--dsw-font-xxs-strong-12);color:var(--dsw-alias-label-secondary)}
+.dsh-pins-root .pick{flex:none;color:var(--dsw-alias-state-business-primary)}
+
+/* Summary cards in the third view. */
+.dsh-pins-root .summary-card{display:flex;flex-direction:column;gap:2px;margin:0 0 6px;padding:8px 10px;cursor:pointer;
+  border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1)}
+.dsh-pins-root .summary-card:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-pins-root .summary-card .summary-title{font-size:var(--dsw-font-xs-strong-13);color:var(--dsw-alias-label-primary);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-pins-root .summary-card .summary-meta{font-size:var(--dsw-font-xxs-strong-12);color:var(--dsw-alias-label-tertiary)}
+.dsh-pins-root .summary-card .summary-draft{align-self:flex-start;font-size:var(--dsw-font-xxs-strong-12);color:var(--dsw-alias-state-warn-primary)}
+
+/* The modal lives in shell.overlay, outside .dsh-pins-root, so its selectors stand alone. */
+.summary-backdrop{position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;
+  padding:24px;background:color-mix(in srgb,var(--dsw-alias-label-primary) 28%,transparent)}
+.summary-modal{display:flex;flex-direction:column;gap:8px;width:min(720px,calc(100vw - 48px));
+  max-height:min(76vh,760px);padding:14px 16px;overflow:hidden;
+  border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);
+  background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);
+  box-shadow:var(--dsw-elevation-prominent)}
+.summary-head{display:flex;align-items:center;gap:8px}
+.summary-head .summary-title{flex:1;min-width:0;font-size:var(--dsw-font-xs-strong-13);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.summary-sub{font-size:var(--dsw-font-xxs-strong-12);color:var(--dsw-alias-label-tertiary)}
+.summary-body{flex:1 1 auto;min-height:80px;overflow:auto;white-space:pre-wrap;line-height:1.7;
+  font-size:var(--dsw-font-xs-strong-13)}
+.summary-sources{display:flex;flex-direction:column;gap:4px;max-height:26vh;overflow:auto;
+  padding-top:6px;border-top:1px solid var(--dsw-alias-border-l2)}
+.summary-source{display:flex;flex-direction:column;gap:1px;font-size:var(--dsw-font-xxs-strong-12)}
+.summary-source-where{color:var(--dsw-alias-label-secondary)}
+.summary-source-excerpt{color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.summary-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.summary-actions .mini,.summary-modal .mini{cursor:pointer;padding:3px 8px;
+  border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);
+  background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);
+  font-size:var(--dsw-font-xxs-strong-12)}
+.summary-actions .mini:hover,.summary-modal .mini:hover{background:var(--dsw-alias-interactive-bg-hover-solid)}
+.summary-actions .primary{background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground);
+  border-color:transparent}
+.summary-actions .danger{color:var(--dsw-alias-state-error-primary)}
+.summary-prompt summary{cursor:pointer;font-size:var(--dsw-font-xxs-strong-12);color:var(--dsw-alias-label-secondary)}
+.summary-prompt pre{max-height:20vh;overflow:auto;margin:6px 0 0;padding:8px;white-space:pre-wrap;
+  border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-2);
+  font-size:var(--dsw-font-xxs-strong-12);color:var(--dsw-alias-label-secondary)}
+.summary-title-input,.summary-paste{width:100%;padding:6px 8px;border:1px solid var(--dsw-alias-border-l1);
+  border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-2);
+  color:var(--dsw-alias-label-primary);font:inherit;font-size:var(--dsw-font-xxs-strong-12)}
+.summary-paste{min-height:180px;resize:vertical;line-height:1.6}
+
+/* Prompt editor on the settings page. */
+.dsh-pins-settings .prompt-editor{width:100%;padding:8px;resize:vertical;
+  border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);
+  background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);
+  font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
+  font-size:var(--dsw-font-xxs-strong-12);line-height:1.6}
 .dsh-pins-settings .preview{margin-top:2px;padding:8px;display:flex;flex-direction:column;gap:6px;
   border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm)}
 .dsh-pins-settings .conflicts{display:flex;flex-direction:column;gap:4px;max-height:260px;overflow-y:auto;
@@ -6237,7 +6294,279 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      * that strip. `padding` would not do this: padding belongs to the scroller, so the
      * wheel would keep scrolling the text.
      */
-    function PinCard({ sessionId, pin, current, taggable, onTagChange, onQuote, context, cardState, foreign, missingSession }) {
+    //#region summary UI (selection, list, modal)
+
+    /**
+     * The passage selection used by the summary flow.
+     *
+     * Module-level on purpose: the panel is unmounted whenever the right column closes or a
+     * view is swapped, and a selection that dies with the component would break the one rule
+     * this mode has — "it stays selected until you cancel".
+     */
+    const selectionState = { active: false, ids: new Set() };
+    const selectionListeners = new Set();
+
+    function selectionActive() {
+      return selectionState.active;
+    }
+
+    function selectedIds() {
+      return selectionState.ids;
+    }
+
+    function isSelectedId(id) {
+      return selectionState.ids.has(id);
+    }
+
+    function setSelectionActive(on) {
+      selectionState.active = on === true;
+      if (!selectionState.active) selectionState.ids.clear();
+      for (const listener of selectionListeners) listener();
+    }
+
+    function toggleSelectedId(id) {
+      if (selectionState.ids.has(id)) selectionState.ids.delete(id);
+      else selectionState.ids.add(id);
+      for (const listener of selectionListeners) listener();
+    }
+
+    function subscribeSelection(listener) {
+      selectionListeners.add(listener);
+      return () => selectionListeners.delete(listener);
+    }
+
+    /** The selected ids that still exist, with their Session and record. Deleted pins drop out. */
+    function selectedPinEntries() {
+      const ids = selectionState.ids;
+      const found = [];
+      if (ids.size === 0) return found;
+      for (const [sessionId, entry] of store.sessions()) {
+        for (const pin of entry?.pins ?? []) {
+          if (ids.has(pin.id)) found.push({ sessionId, entry, pin });
+        }
+      }
+      return found;
+    }
+
+    /** The summary modal's current content: `{kind:'view', id}` or `{kind:'paste', prompt, sources}`. */
+    const summaryUiState = { current: null };
+    const summaryUiListeners = new Set();
+
+    function openSummaryModal(next) {
+      summaryUiState.current = next ?? null;
+      for (const listener of summaryUiListeners) listener();
+    }
+
+    function closeSummaryModal() {
+      summaryUiState.current = null;
+      for (const listener of summaryUiListeners) listener();
+    }
+
+    function subscribeSummaryUi(listener) {
+      summaryUiListeners.add(listener);
+      return () => summaryUiListeners.delete(listener);
+    }
+
+    /** Two lines of metadata shared by the list card and the modal header. */
+    function summaryMetaLine(item) {
+      const when = new Date(item.createdAt || Date.now());
+      const pad = (value) => String(value).padStart(2, '0');
+      const stamp = `${pad(when.getMonth() + 1)}-${pad(when.getDate())} ${pad(when.getHours())}:${pad(when.getMinutes())}`;
+      return `${stamp} · ${item.sources.length} 条来源 · ${item.body.length} 字`;
+    }
+
+    /** The third view: saved summaries, newest first. */
+    function SummaryList({ onOpen, onCreate }) {
+      const [items, setItems] = React.useState(() => summaryStore.items());
+      React.useEffect(() => summaryStore.subscribe(() => setItems(summaryStore.items())), []);
+      if (items.length === 0) {
+        return h(
+          'div',
+          { className: 'empty' },
+          h('b', null, '还没有总结'),
+          '在「本对话 / 全部」里点「选择」勾几条片段，再点「生成总结」。',
+          h('button', { type: 'button', className: 'mini', onClick: onCreate }, '开始选择片段'),
+        );
+      }
+      return h(
+        'div',
+        { className: 'scroll' },
+        h(
+          'div',
+          { className: 'tools' },
+          h('button', { type: 'button', className: 'tool', onClick: onCreate, title: '勾选片段，生成一条新的总结' }, h('span', { className: 'tool-icon' }, '＋'), '新建总结'),
+          h('span', { className: 'count' }, `${items.length} 条`),
+        ),
+        items.map((item) =>
+          h(
+            'div',
+            { key: item.id, className: 'summary-card', role: 'button', tabIndex: 0, onClick: () => onOpen(item.id), onKeyDown: (event) => (event.key === 'Enter' || event.key === ' ' ? onOpen(item.id) : null) },
+            h('b', { className: 'summary-title' }, item.title),
+            h('div', { className: 'summary-meta' }, summaryMetaLine(item)),
+            item.draft ? h('span', { className: 'summary-draft' }, '草稿') : null,
+          ),
+        ),
+      );
+    }
+
+    /** Copy text, reporting what actually happened instead of assuming success. */
+    function copyText(text, okMessage) {
+      try {
+        const result = navigator.clipboard?.writeText(text);
+        if (result && typeof result.catch === 'function') result.catch(() => announce('复制失败：浏览器不允许写剪贴板', 'error'));
+        announce(okMessage ?? '已复制到剪贴板', 'info');
+        return true;
+      } catch (error) {
+        console.error('[dsh-pins] 复制失败', error);
+        announce('复制失败：浏览器不允许写剪贴板', 'error');
+        return false;
+      }
+    }
+
+    /** The overlay modal: one saved summary, or a prompt waiting for a pasted answer. */
+    function SummaryModal() {
+      const [current, setCurrent] = React.useState(() => summaryUiState.current);
+      const [text, setText] = React.useState('');
+      const [title, setTitle] = React.useState('');
+      React.useEffect(() => {
+        const off = subscribeSummaryUi(() => {
+          setCurrent(summaryUiState.current);
+          setText('');
+          setTitle('');
+        });
+        return off;
+      }, []);
+      React.useEffect(() => {
+        const onKey = (event) => {
+          if (event.key === 'Escape') {
+            event.stopPropagation();
+            closeSummaryModal();
+          }
+        };
+        if (current) {
+          window.addEventListener('keydown', onKey, true);
+          return () => window.removeEventListener('keydown', onKey, true);
+        }
+        return undefined;
+      }, [current]);
+      if (!current) return null;
+
+      const close = () => closeSummaryModal();
+      const backdrop = (event) => {
+        if (event.target === event.currentTarget) close();
+      };
+
+      if (current.kind === 'view') {
+        const item = summaryStore.get(current.id);
+        if (!item) {
+          close();
+          return null;
+        }
+        return h(
+          'div',
+          { className: 'summary-backdrop', onMouseDown: backdrop },
+          h(
+            'div',
+            { className: 'summary-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': item.title },
+            h(
+              'div',
+              { className: 'summary-head' },
+              h('b', { className: 'summary-title' }, item.title),
+              h('button', { type: 'button', className: 'mini', onClick: close, title: '关闭（Esc）' }, '✕'),
+            ),
+            h('div', { className: 'summary-sub' }, summaryMetaLine(item)),
+            h('div', { className: 'summary-body' }, item.body),
+            item.sources.length > 0
+              ? h(
+                  'div',
+                  { className: 'summary-sources' },
+                  h('div', { className: 'summary-sub' }, '来源'),
+                  item.sources.map((source, index) =>
+                    h(
+                      'div',
+                      { key: `${source.sessionId}:${source.pinId}`, className: 'summary-source' },
+                      h('span', { className: 'summary-source-where' }, `[${index + 1}] ${source.sessionTitle || '未命名'}${source.turn ? ` · 第 ${source.turn} 轮` : ''}`),
+                      h('span', { className: 'summary-source-excerpt' }, source.excerpt || '（片段已被删除）'),
+                    ),
+                  ),
+                )
+              : null,
+            h(
+              'div',
+              { className: 'summary-actions' },
+              h('button', { type: 'button', className: 'mini', onClick: () => copyText(item.body, '已复制总结正文') }, '复制正文'),
+              h('button', { type: 'button', className: 'mini', onClick: () => openSummaryModal({ kind: 'paste', prompt: buildSummaryPrompt(readPromptTemplate(), item.sources.map((source) => ({ sessionTitle: source.sessionTitle, turn: source.turn, text: source.excerpt }))), sources: item.sources, editing: item }) }, '重新生成'),
+              h('button', {
+                type: 'button',
+                className: 'mini danger',
+                onClick: () => {
+                  const removed = summaryStore.remove(item.id);
+                  announce(removed ? '已删除这条总结' : '删除失败：存储写不进去', removed ? 'info' : 'error');
+                  if (removed) close();
+                },
+              }, '删除'),
+            ),
+          ),
+        );
+      }
+
+      // Paste mode: the prompt is built and copied; the answer comes back from wherever the
+      // user sent it. This is the zero-configuration path — no endpoint, no key, no CORS.
+      const editing = current.editing ?? null;
+      const save = () => {
+        const body = text.trim();
+        if (body === '') {
+          announce('先把 AI 的回复粘贴进来', 'error');
+          return;
+        }
+        const record = {
+          id: editing?.id ?? newId(),
+          title: title.trim() || suggestSummaryTitle(body),
+          body,
+          createdAt: editing?.createdAt ?? Date.now(),
+          model: '',
+          sources: current.sources ?? [],
+        };
+        const saved = editing ? summaryStore.update(editing.id, record) : summaryStore.add(record);
+        if (!saved) {
+          announce('保存失败：存储写不进去', 'error');
+          return;
+        }
+        closeSummaryModal();
+        announce(editing ? '已更新这条总结' : '已保存为新总结', 'info');
+        PINS_EVENTS.dispatchEvent(new CustomEvent('summary-created', { detail: { view: 'summaries' } }));
+      };
+
+      return h(
+        'div',
+        { className: 'summary-backdrop', onMouseDown: backdrop },
+        h(
+          'div',
+          { className: 'summary-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': editing ? '重新生成' : '生成总结' },
+          h(
+            'div',
+            { className: 'summary-head' },
+            h('b', { className: 'summary-title' }, editing ? '重新生成' : '生成总结'),
+            h('button', { type: 'button', className: 'mini', onClick: close, title: '关闭（Esc）' }, '✕'),
+          ),
+          h('div', { className: 'summary-sub' }, `已选 ${(current.sources ?? []).length} 条片段，提示词已复制到剪贴板`),
+          h('details', { className: 'summary-prompt' }, h('summary', null, '查看提示词'), h('pre', null, current.prompt)),
+          h('div', { className: 'summary-actions' }, h('button', { type: 'button', className: 'mini', onClick: () => copyText(current.prompt, '已复制提示词') }, '重新复制提示词')),
+          h('input', { className: 'summary-title-input', value: title, placeholder: '标题（留空则取正文第一行）', onChange: (event) => setTitle(event.target.value) }),
+          h('textarea', { className: 'summary-paste', value: text, placeholder: '把 AI 的回复粘贴到这里', onChange: (event) => setText(event.target.value) }),
+          h(
+            'div',
+            { className: 'summary-actions' },
+            h('button', { type: 'button', className: 'mini', onClick: copyText.bind(null, current.prompt, '已复制提示词') }, '复制提示词'),
+            h('button', { type: 'button', className: 'mini primary', onClick: save }, editing ? '保存修改' : '保存为总结'),
+          ),
+        ),
+      );
+    }
+
+    //#endregion
+
+    function PinCard({ sessionId, pin, current, taggable, onTagChange, onQuote, context, cardState, foreign, missingSession, selecting, selected, onToggleSelect }) {
       const [draft, setDraft] = React.useState('');
       const [active, setActive] = React.useState(-1);
       const [moved, setMoved] = React.useState(false);
@@ -6459,12 +6788,18 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           ...CARD_GUARD,
           onMouseEnter: () => cardState?.requestOpen?.(pin.id),
           onMouseLeave: () => cardState?.requestClose?.(pin.id),
-          onClick: onCardClick,
+          onClick: selecting
+            ? (event) => {
+                event.stopPropagation();
+                onToggleSelect?.(pin.id);
+              }
+            : onCardClick,
           onKeyDown,
         },
         h(
           'div',
           { className: 'meta' },
+          selecting ? h('span', { className: 'pick', title: selected ? '已选' : '未选' }, selected ? '☑' : '☐') : null,
           h('span', { className: 'dot' }),
           h('span', null, sourceLabel(pin)),
           pin.anchor?.turn ? h('span', null, `第 ${pin.anchor.turn} 轮`) : null,
@@ -7308,6 +7643,48 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         [overview],
       );
 
+      // Selection and summary assets are module-level; the panel subscribes instead of owning
+      // their state, because the panel is unmounted while they must survive.
+      const [, setSelectionTick] = React.useState(0);
+      React.useEffect(() => subscribeSelection(() => setSelectionTick((value) => value + 1)), []);
+      const [, setSummaryTick] = React.useState(0);
+      React.useEffect(() => summaryStore.subscribe(() => setSummaryTick((value) => value + 1)), []);
+      React.useEffect(() => {
+        const onCreated = () => switchMode('summaries');
+        PINS_EVENTS.addEventListener('summary-created', onCreated);
+        return () => PINS_EVENTS.removeEventListener('summary-created', onCreated);
+      }, []);
+
+      const selecting = selectionActive();
+      const hiddenSelected = mode === 'session' ? selectedPinEntries().filter((row) => row.sessionId !== sessionId).length : 0;
+
+      const generateSummary = () => {
+        const entries = selectedPinEntries();
+        if (entries.length === 0) {
+          announce('先勾选几条片段，再生成总结', 'error');
+          return;
+        }
+        const sources = entries.map(({ sessionId: owner, entry, pin }) => {
+          const text = pin.text ?? pin.anchor?.rawQuote ?? '';
+          return {
+            sessionId: owner,
+            pinId: pin.id,
+            sessionTitle: readSessionTitle(context, owner) || entry?.title || '',
+            turn: pin.anchor?.turn ?? 0,
+            text,
+            excerpt: text.slice(0, MAX_SUMMARY_EXCERPT),
+            capturedAt: Date.now(),
+          };
+        });
+        const prompt = buildSummaryPrompt(
+          readPromptTemplate(),
+          sources.map((source) => ({ sessionTitle: source.sessionTitle, turn: source.turn, text: source.text })),
+        );
+        copyText(prompt, `已复制提示词（${sources.length} 条片段）`);
+        openSummaryModal({ kind: 'paste', prompt, sources });
+        setSelectionActive(false);
+      };
+
       const switchMode = (next) => {
         setMode(next);
         store.setMode(next);
@@ -7455,6 +7832,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           { className: 'tabs' },
           h('button', { type: 'button', 'data-on': mode === 'session' ? '' : undefined, onClick: () => switchMode('session') }, '本对话'),
           h('button', { type: 'button', 'data-on': mode === 'all' ? '' : undefined, onClick: () => switchMode('all') }, '全部'),
+          h('button', { type: 'button', 'data-on': mode === 'summaries' ? '' : undefined, onClick: () => switchMode('summaries') }, '总结'),
         ),
         h(
           'div',
@@ -7486,10 +7864,18 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           h(
             'span',
             { className: 'count' },
-            mode === 'all' ? `${overviewCount} 条` : `${sessionId ? store.count(sessionId) : 0} 条`,
+            mode === 'summaries' ? `${summaryStore.items().length} 条` : mode === 'all' ? `${overviewCount} 条` : `${sessionId ? store.count(sessionId) : 0} 条`,
           ),
         ),
-        h(
+        selecting
+          ? h(
+              'div',
+              { className: 'tools selbar' },
+              h('span', { className: 'selcount' }, `已选 ${selectedPinEntries().length}${hiddenSelected > 0 ? `（${hiddenSelected} 条不在当前视图）` : ''}`),
+              h('button', { type: 'button', className: 'tool', onClick: generateSummary }, '生成总结'),
+              h('button', { type: 'button', className: 'tool', onClick: () => setSelectionActive(false) }, '取消'),
+            )
+          : h(
           'div',
           { className: 'tools' },
           // Folding every group at once, the way a file tree does: with many Sessions,
@@ -7518,6 +7904,14 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             h('span', { className: 'tool-icon' }, '⇅'),
             SORT_LABELS[sort],
           ),
+          mode !== 'summaries'
+            ? h(
+                'button',
+                { type: 'button', className: 'tool', title: '进入选择模式：勾选片段生成总结', onClick: () => setSelectionActive(true) },
+                h('span', { className: 'tool-icon' }, '⧉'),
+                '选择',
+              )
+            : null,
           h(
             'button',
             {
@@ -7683,7 +8077,15 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 
       let body;
 
-      if (mode === 'all') {
+      if (mode === 'summaries') {
+        body = h(SummaryList, {
+          onOpen: (id) => openSummaryModal({ kind: 'view', id }),
+          onCreate: () => {
+            switchMode('session');
+            setSelectionActive(true);
+          },
+        });
+      } else if (mode === 'all') {
         body =
           sessionGroups.length === 0 && nameMatches.length === 0
             ? h(
@@ -7747,7 +8149,13 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                             sessionId: id,
                             pin,
                             current: isCurrent && id === sessionId,
+                            selecting,
+                            selected: isSelectedId(pin.id),
+                            onToggleSelect: (id) => toggleSelectedId(id),
                             missingSession: presenceById.get(id) === 'missing',
+                            selecting,
+                            selected: isSelectedId(pin.id),
+                            onToggleSelect: (id) => toggleSelectedId(id),
                             // A card in 「全部」 is a full citizen, addressed to its own
                             // conversation: it quotes, and it edits that conversation's tags.
                             // It used to get `taggable: false` plus a no-op tag writer, which
@@ -7986,6 +8394,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const [importPrefs, setImportPrefs] = React.useState(false);
       const [busy, setBusy] = React.useState(false);
       const [report, setReport] = React.useState(null);
+      const [promptDraft, setPromptDraft] = React.useState(() => readPromptTemplate());
       const fileRef = React.useRef(null);
       const scopedSession = currentSessionId(context);
 
@@ -8334,6 +8743,46 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             )
           : null,
         h(SettingHead, {
+          title: '总结提示词',
+          hint: '「复制提示词」模式用的模板。默认值随插件发布、永远可用；改坏了点「载入默认提示词」即可恢复。{{sources}} 决定片段插在哪里——删掉它时片段会追加在末尾，不会丢。',
+        }),
+        h('textarea', {
+          className: 'prompt-editor',
+          value: promptDraft,
+          rows: 8,
+          spellCheck: false,
+          onChange: (event) => setPromptDraft(event.target.value),
+        }),
+        h(
+          'div',
+          { className: 'row' },
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'mini',
+              onClick: () => {
+                const ok = savePromptTemplate(promptDraft);
+                setReport({ ok, message: ok ? '提示词已保存' : '保存失败：存储写不进去' });
+              },
+            },
+            '保存',
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'mini',
+              onClick: () => {
+                setPromptDraft(DEFAULT_SUMMARY_PROMPT);
+                savePromptTemplate('');
+                setReport({ ok: true, message: '已载入默认提示词（下次打开也用它）' });
+              },
+            },
+            '载入默认提示词',
+          ),
+        ),
+        h(SettingHead, {
           title: '已用存储',
           hint: `片段存在这个站点的浏览器存储里，不上传、不同步；清除「Cookie 及其他网站数据」会一并清掉，换端口或域名访问也看不到同一份。百分比按字符数 ÷ 约 ${(STORAGE_CHARS_LIMIT / 10000).toFixed(0)} 万估算（不同浏览器的上限不同，所以标「约」）。${
             reading.ourKeys > 0 ? `本插件目前占用 ${reading.ourKeys} 个存储键。` : ''
@@ -8566,6 +9015,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 // frame here would swallow every click and every scroll in the
                 // app. The bar and the pill carry their own hit area instead.
                 h(Guard, { label: '浮条' }, h(FloatingActions, { context })),
+                // The modal renders nothing unless it is open, so it adds no always-on layer.
+                h(SummaryModal),
               ),
             ),
           );
