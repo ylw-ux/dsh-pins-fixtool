@@ -5904,18 +5904,37 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     /**
      * Resolve the model a regenerate should use.
      *
-     * Deliberately no "pick any configured model" fallback: using a different model than the
-     * one the summary belongs to is a decision the user must see, not one the code makes for
-     * them. If neither the original nor the current default is usable, it refuses out loud.
+     * Three cases, and every one of them is named in the confirm dialog:
+     *   1. the summary records a model and it still works → use it;
+     *   2. no model recorded (paste-created) or the recorded one is gone → current default;
+     *   3. no recorded model and the default is unusable → the first working model, because
+     *      there is no "original" to respect and refusing would only strand the user.
+     * A recorded-but-unusable model never silently becomes another one: that goes to case 2,
+     * which the dialog explains.
      */
     function resolveRegenerateModel(item) {
+      const state = readModelsState();
+      const nameOf = (id) => state.items.find((model) => model.id === id)?.name ?? '模型';
       const originalId = summaryModelId(item);
       if (originalId !== '' && modelReady(originalId)) {
         return { modelId: originalId, reason: '' };
       }
       const fallback = selectedModel();
       if (fallback && modelReady(fallback.id)) {
-        return { modelId: fallback.id, reason: originalId === '' ? '这条总结没有记录模型，将使用当前默认模型' : '原模型当前不可用，将使用当前默认模型' };
+        return {
+          modelId: fallback.id,
+          reason:
+            originalId === ''
+              ? '这条总结没有记录模型（可能是粘贴生成的），将使用当前默认模型'
+              : '原模型当前不可用，将使用当前默认模型',
+        };
+      }
+      const any = firstConfiguredModelId();
+      if (originalId === '' && any !== '') {
+        return {
+          modelId: any,
+          reason: '这条总结没有记录模型，当前默认模型也不可用，将使用「' + nameOf(any) + '」',
+        };
       }
       return { modelId: '', reason: '这条总结的模型和当前默认模型都不可用：去设置 › 模型管理里填好 key 再试' };
     }
