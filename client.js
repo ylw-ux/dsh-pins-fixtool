@@ -6126,6 +6126,13 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     const CHIP_SCOPE_PREFIX = `${CHIP_SCOPE}/`;
     /** Replacing the whole trigger token with this reopens the menu one level in. */
     const CHIP_SCOPE_TOKEN = `@${CHIP_SCOPE_PREFIX}`;
+    /** Summaries get their own scope in the same @ menu; ids are prefixed so the picker can
+     *  tell the two kinds apart without relying on any field the Host does not pass through. */
+    const SUMMARY_SCOPE = '总结';
+    const SUMMARY_SCOPE_PREFIX = `${SUMMARY_SCOPE}/`;
+    const CHIP_SUMMARY_TOKEN = `@${SUMMARY_SCOPE_PREFIX}`;
+    const CHIP_SUMMARY_ROOT_VALUE = 'summary-root';
+    const SUMMARY_VALUE_PREFIX = 'summary:';
     /** The level-one row's opaque payload: a constant, so it cannot collide with an id. */
     const CHIP_ROOT_VALUE = 'root';
     /**
@@ -6235,6 +6242,20 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 
       // Level two. The prefix decides, never the drill flag: typing the scope by hand has to
       // land in exactly the same place as descending into it.
+      if (query.startsWith(SUMMARY_SCOPE_PREFIX)) {
+        const needle = query.slice(SUMMARY_SCOPE_PREFIX.length);
+        return summaryStore
+          .items()
+          .slice()
+          .sort((left, right) => right.createdAt - left.createdAt)
+          .filter((item) => needle === '' || matchesText(item.title, needle) || matchesText(item.body.slice(0, 200), needle))
+          .slice(0, 50)
+          .map((item) => ({
+            name: item.title,
+            description: `${(item.sources ?? []).length} 条来源 · ${new Date(item.createdAt).toLocaleDateString('zh-CN')}`,
+            value: `${SUMMARY_VALUE_PREFIX}${item.id}`,
+          }));
+      }
       if (query.startsWith(CHIP_SCOPE_PREFIX)) {
         const needle = query.slice(CHIP_SCOPE_PREFIX.length);
         return chipMatches(pins, needle).map((pin) => {
@@ -6272,6 +6293,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         const wanted = [CHIP_SCOPE, '固定', 'guding'];
         if (query !== '' && !wanted.some((key) => matchesText(key, query))) return [];
         const elsewhere = pinsElsewhere(sessionId);
+        const summaryRow = summaryMenuRow(query);
         return [
           {
             name: CHIP_SCOPE,
@@ -6280,6 +6302,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             description: elsewhere > 0 ? `本对话还没有 · 别处 ${elsewhere} 条` : '本对话还没有',
             value: CHIP_EMPTY_VALUE,
           },
+          ...(summaryRow ? [summaryRow] : []),
         ];
       }
       // The pinyin forms are here because of how Chinese input actually arrives: an IME sends
@@ -6288,13 +6311,26 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       // reads as a broken menu rather than as a search miss.
       const searchable = [CHIP_SCOPE, '固定', '引用', PIN_SOURCE_NAME, 'guding', 'pian', 'duan', 'quote'];
       if (query !== '' && !searchable.some((key) => matchesText(key, query))) return [];
+      const summaryRow = summaryMenuRow(query);
       return [
         {
           name: CHIP_SCOPE,
           description: `${pins.length} 条`,
           value: CHIP_ROOT_VALUE,
         },
+        ...(summaryRow ? [summaryRow] : []),
       ];
+    }
+
+    /** The 「总结」 entry row, shown when the query names that scope (or is empty). */
+    function summaryMenuRow(query) {
+      const wanted = [SUMMARY_SCOPE, '总结', 'summary', 'zongjie'];
+      if (query !== '' && !wanted.some((key) => matchesText(key, query))) return null;
+      return {
+        name: SUMMARY_SCOPE,
+        description: `${summaryStore.items().length} 条`,
+        value: CHIP_SUMMARY_ROOT_VALUE,
+      };
     }
 
     /** How many passages the **other** conversations hold, for the empty state's signpost. */
@@ -6372,6 +6408,12 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
          */
         header(session, req) {
           const query = String(req?.query ?? '');
+          if (query.startsWith(SUMMARY_SCOPE_PREFIX)) {
+            const needle = query.slice(SUMMARY_SCOPE_PREFIX.length);
+            const items = summaryStore.items();
+            const hits = items.filter((item) => needle === '' || matchesText(item.title, needle)).length;
+            return [{ label: needle === '' ? `${SUMMARY_SCOPE} · ${items.length} 条` : `${SUMMARY_SCOPE} · ${items.length} 条 · 命中 ${hits}`, value: CHIP_SUMMARY_ROOT_VALUE }];
+          }
           if (!query.startsWith(CHIP_SCOPE_PREFIX)) return undefined;
           const sessionId = sessionIdOf(session);
           const pins = sessionId === '' ? [] : store.list(sessionId);
@@ -6390,6 +6432,19 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 
           // A crumb pick is the pipeline's only drill: leave the scope, keep the trigger.
           if (action === 'drill') return { text: '@', continue: true };
+          if (value === CHIP_SUMMARY_ROOT_VALUE) return { text: CHIP_SUMMARY_TOKEN, continue: true };
+          if (value.startsWith(SUMMARY_VALUE_PREFIX)) {
+            const item = summaryStore.get(value.slice(SUMMARY_VALUE_PREFIX.length));
+            if (!item) {
+              announce('这条总结已经不在库里了', 'error');
+              return undefined;
+            }
+            const quote = buildSummaryQuote(item);
+            // Plain text, not a chip: chip refs resolve against the pin store by id, and a
+            // summary id would not resolve there. The quote embeds its content, so nothing
+            // rots — the chip affordance is the only thing given up.
+            return { text: buildQuote(quote.text, quote.origin) };
+          }
           // Level one with nothing pinned: open the panel and say what to do, rather than
           // descending into an empty list (which would close the menu and teach nothing).
           if (value === CHIP_EMPTY_VALUE) {
