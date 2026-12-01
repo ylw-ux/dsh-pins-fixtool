@@ -2918,6 +2918,17 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
 .summary-source{display:flex;flex-direction:column;gap:1px;font-size:var(--dsw-font-xxs-strong-12)}
 .summary-source-where{color:var(--dsw-alias-label-secondary)}
 .summary-source-excerpt{color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.summary-tabs{display:flex;gap:6px}
+.summary-tabs .mini[data-on]{background:var(--dsw-alias-interactive-bg-hover-solid);border-color:var(--dsw-alias-border-l2)}
+.summary-graph{width:100%;height:auto;max-height:52vh;display:block}
+.summary-graph .edge{stroke:var(--dsw-alias-border-l2);stroke-width:1.2}
+.summary-graph .edge-soft{stroke:var(--dsw-alias-border-l1);stroke-width:0.8}
+.summary-graph .pin{fill:var(--dsw-alias-label-tertiary)}
+.summary-graph .conversation{fill:var(--dsw-alias-state-business-primary)}
+.summary-graph .center{fill:var(--dsw-alias-brand-primary)}
+.summary-graph .center-label{fill:var(--dsw-alias-label-primary-foreground);font-size:11px}
+.summary-graph .label{fill:var(--dsw-alias-label-secondary);font-size:11px}
+.summary-graph .count{fill:var(--dsw-alias-label-tertiary);font-size:10px}
 .summary-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
 .summary-actions .mini,.summary-modal .mini{cursor:pointer;padding:3px 8px;
   border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);
@@ -7152,16 +7163,80 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       }
     }
 
+    /** Group sources by conversation, keeping their order. */
+    function groupSummarySources(sources) {
+      const groups = new Map();
+      for (const source of sources ?? []) {
+        const key = String(source.sessionId ?? '') || 'unknown';
+        if (!groups.has(key)) groups.set(key, { id: key, title: source.sessionTitle || '未命名对话', pins: [] });
+        groups.get(key).pins.push(source);
+      }
+      return [...groups.values()];
+    }
+
+    /**
+     * One summary's ego graph: the summary in the middle, its conversations around it, and the
+     * passages around each conversation.
+     *
+     * Pure SVG, no graph library. Both rings are capped (12 conversations, 10 passages each):
+     * an ego graph stays readable only while small, and a wide selection otherwise turns into
+     * a hairball that says nothing. What is cut is counted, not hidden.
+     */
+    function SummaryGraph({ item }) {
+      const groups = groupSummarySources(item.sources).slice(0, 12);
+      const width = 640;
+      const height = 380;
+      const cx = width / 2;
+      const cy = height / 2;
+      const ring = 122;
+      const spread = 36;
+      const nodes = groups.map((group, index) => {
+        const angle = (Math.PI * 2 * index) / Math.max(1, groups.length) - Math.PI / 2;
+        const x = cx + Math.cos(angle) * ring;
+        const y = cy + Math.sin(angle) * ring;
+        const shownCount = Math.min(10, group.pins.length);
+        const shown = group.pins.slice(0, shownCount).map((pin, pinIndex) => {
+          const pinAngle = (Math.PI * 2 * pinIndex) / Math.max(1, shownCount);
+          return { key: pin.pinId, x: x + Math.cos(pinAngle) * spread, y: y + Math.sin(pinAngle) * spread };
+        });
+        return { group, x, y, shown, hidden: group.pins.length - shown.length };
+      });
+      return h(
+        'svg',
+        { className: 'summary-graph', viewBox: '0 0 640 380', role: 'img', 'aria-label': '总结与来源的关系图' },
+        nodes.map((node) => h('line', { key: 'e-' + node.group.id, x1: cx, y1: cy, x2: node.x, y2: node.y, className: 'edge' })),
+        nodes.flatMap((node) =>
+          node.shown.map((pin) => h('line', { key: 'pe-' + node.group.id + '-' + pin.key, x1: node.x, y1: node.y, x2: pin.x, y2: pin.y, className: 'edge-soft' })),
+        ),
+        nodes.flatMap((node) =>
+          node.shown.map((pin) => h('circle', { key: 'pn-' + node.group.id + '-' + pin.key, cx: pin.x, cy: pin.y, r: 2.5, className: 'pin' })),
+        ),
+        nodes.map((node) =>
+          h(
+            'g',
+            { key: 'g-' + node.group.id },
+            h('circle', { cx: node.x, cy: node.y, r: 7, className: 'conversation' }),
+            h('text', { x: node.x, y: node.y - 12, textAnchor: 'middle', className: 'label' }, node.group.title.slice(0, 12)),
+            h('text', { x: node.x, y: node.y + 20, textAnchor: 'middle', className: 'count' }, node.group.pins.length + ' 条' + (node.hidden > 0 ? '（+' + node.hidden + '）' : '')),
+          ),
+        ),
+        h('circle', { cx, cy, r: 26, className: 'center' }),
+        h('text', { x: cx, y: cy + 4, textAnchor: 'middle', className: 'center-label' }, '总结'),
+      );
+    }
+
     /** The overlay modal: one saved summary, or a prompt waiting for a pasted answer. */
     function SummaryModal() {
       const [current, setCurrent] = React.useState(() => summaryUiState.current);
       const [text, setText] = React.useState('');
       const [title, setTitle] = React.useState('');
+      const [tab, setTab] = React.useState('body');
       React.useEffect(() => {
         const off = subscribeSummaryUi(() => {
           setCurrent(summaryUiState.current);
           setText('');
           setTitle('');
+          setTab('body');
         });
         return off;
       }, []);
@@ -7204,7 +7279,17 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               h('button', { type: 'button', className: 'mini', onClick: close, title: '关闭（Esc）' }, '✕'),
             ),
             h('div', { className: 'summary-sub' }, summaryMetaLine(item)),
-            h('div', { className: 'summary-body md-body' }, renderMarkdown(item.body)),
+            item.sources.length > 0
+              ? h(
+                  'div',
+                  { className: 'summary-tabs' },
+                  h('button', { type: 'button', className: 'mini', 'data-on': tab === 'body' ? '' : undefined, onClick: () => setTab('body') }, '正文'),
+                  h('button', { type: 'button', className: 'mini', 'data-on': tab === 'graph' ? '' : undefined, onClick: () => setTab('graph') }, '关系图'),
+                )
+              : null,
+            tab === 'graph' && item.sources.length > 0
+              ? h(SummaryGraph, { item })
+              : h('div', { className: 'summary-body md-body' }, renderMarkdown(item.body)),
             item.sources.length > 0
               ? h(
                   'div',
