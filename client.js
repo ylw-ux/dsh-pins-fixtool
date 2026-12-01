@@ -5598,6 +5598,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         maxTokens: Math.max(256, Math.min(131072, backupNumber(config.maxTokens, 8192))),
         rememberKey: config.rememberKey === true,
         format: guessApiFormat(config.format !== '' ? config.format : raw?.endpoint),
+        effort: backupString(config.effort, 400),
       };
     }
 
@@ -5618,6 +5619,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         maxTokens: Math.max(256, Math.min(131072, backupNumber(next.maxTokens, 8192))),
         rememberKey: next.rememberKey === true,
         format: guessApiFormat(next.format),
+        effort: backupString(next.effort, 400),
       });
       return true;
     }
@@ -5650,6 +5652,28 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     function apiConfigured() {
       const config = readApiConfig();
       return config.endpoint !== '' && config.model !== '' && readApiKey() !== '';
+    }
+
+    /**
+     * Extra request parameters, typed by hand because vendors disagree on the shape:
+     * `high` becomes `reasoning_effort` (OpenAI style), a JSON object is merged as-is
+     * (Anthropic-style thinking blocks), and empty sends nothing extra.
+     */
+    const API_RESERVED_PARAMS = new Set(['messages', 'model', 'max_tokens', 'max_completion_tokens']);
+
+    function parseApiExtraParams(text) {
+      const raw = String(text ?? '').trim();
+      if (raw === '') return { ok: true, value: null };
+      if (raw.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (!backupObject(parsed)) return { ok: false, error: '要写成一个 JSON 对象' };
+          return { ok: true, value: parsed };
+        } catch {
+          return { ok: false, error: 'JSON 写错了（生成时会直接报错，先在这里改对）' };
+        }
+      }
+      return { ok: true, value: { reasoning_effort: raw } };
     }
 
     /** A readable error for a failed HTTP status; the UI shows this text verbatim. */
@@ -5703,6 +5727,14 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           max_tokens: config.maxTokens,
           messages: [{ role: 'user', content: prompt }],
         };
+      }
+      const extra = parseApiExtraParams(config.effort);
+      if (!extra.ok) throw new Error(`思考强度 / 附加参数：${extra.error}`);
+      if (extra.value) {
+        for (const [key, value] of Object.entries(extra.value)) {
+          if (API_RESERVED_PARAMS.has(key)) throw new Error(`附加参数不能覆盖 ${key}`);
+          body[key] = value;
+        }
       }
       const response = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(body), signal });
       const text = await response.text();
@@ -9332,6 +9364,17 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         h(
           'div',
           { className: 'row' },
+          h('span', { className: 'k' }, '思考强度'),
+          h('input', {
+            className: 'api-input',
+            value: apiDraft.effort ?? '',
+            placeholder: '留空 = 不发送；例如 high，或 {"thinking":{"type":"enabled","budget_tokens":2000}}',
+            onChange: (event) => setApiDraft({ ...apiDraft, effort: event.target.value }),
+          }),
+        ),
+        h(
+          'div',
+          { className: 'row' },
           h('span', { className: 'k' }, '引用上限'),
           h('input', {
             className: 'api-input',
@@ -9363,7 +9406,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               type: 'button',
               className: 'mini',
               onClick: () => {
-                saveApiConfig({ endpoint: apiDraft.endpoint, model: apiDraft.model, temperature: apiDraft.temperature, maxTokens: apiDraft.maxTokens, rememberKey: apiDraft.rememberKey, format: apiDraft.format });
+                saveApiConfig({ endpoint: apiDraft.endpoint, model: apiDraft.model, temperature: apiDraft.temperature, maxTokens: apiDraft.maxTokens, rememberKey: apiDraft.rememberKey, format: apiDraft.format, effort: apiDraft.effort });
                 const ok = saveApiKey(apiDraft.key, apiDraft.rememberKey);
                 saveSummaryQuoteLimit(quoteLimitDraft);
                 setReport({ ok, message: ok ? (apiConfigured() ? 'API 设置已保存' : '已保存，但还没配全（地址 / 模型 / key 都要有）') : '保存失败：存储写不进去' });
