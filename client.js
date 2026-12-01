@@ -2920,7 +2920,10 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
 .summary-source-excerpt{color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .summary-tabs{display:flex;gap:6px}
 .summary-tabs .mini[data-on]{background:var(--dsw-alias-interactive-bg-hover-solid);border-color:var(--dsw-alias-border-l2)}
-.summary-graph{width:100%;height:auto;max-height:52vh;display:block}
+.summary-graph-wrap{position:relative}
+.summary-graph{width:100%;height:auto;max-height:52vh;display:block;touch-action:none;cursor:grab;user-select:none}
+.summary-graph:active{cursor:grabbing}
+.graph-tools{position:absolute;right:6px;top:6px;display:flex;gap:4px}
 .summary-graph .edge{stroke:var(--dsw-alias-border-l2);stroke-width:1.2}
 .summary-graph .edge-soft{stroke:var(--dsw-alias-border-l1);stroke-width:0.8}
 .summary-graph .pin{fill:var(--dsw-alias-label-tertiary)}
@@ -5824,6 +5827,15 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       return '';
     }
 
+    /** The pre-multi-model key location, for the migrated profile only. */
+    function legacyApiKey() {
+      try {
+        return globalThis.localStorage?.getItem(API_SECRET_KEY) || globalThis.sessionStorage?.getItem(API_SECRET_KEY) || '';
+      } catch {
+        return '';
+      }
+    }
+
     function readApiKey() {
       return selectedApiKey();
     }
@@ -6895,20 +6907,30 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      * lose a request that already costs money. Cancel is an AbortController, so it actually
      * stops the call instead of only hiding it.
      */
-    function startSummaryTask(sources, prompt) {
+    function startSummaryTask(sources, prompt, modelId) {
       if (runningSummaryTask()) {
         announce('已经有一条总结在生成中，先等它结束或取消它', 'error');
         return null;
       }
-      if (!apiConfigured()) {
-        announce('API 还没配全（地址 / 模型 / key）', 'error');
+      const modelState = readModelsState();
+      const model =
+        modelState.items.find((item) => item.id === modelId) ??
+        modelState.items.find((item) => item.id === modelState.selectedId) ??
+        null;
+      if (!model) {
+        announce('还没有配置模型：去设置 › 模型管理里加一个', 'error');
         return null;
       }
+      const modelKey = modelKeyFor(model.id) || (model.id === LEGACY_MODEL_ID ? legacyApiKey() : '');
+      if (model.endpoint === '' || model.model === '' || modelKey === '') {
+        announce(`模型「${model.name}」还没配全（地址 / 请求模型 / key）`, 'error');
+        return null;
+      }
+      const config = { ...model, rememberKey: model.remember };
       if (String(prompt).length > SUMMARY_PROMPT_BUDGET) {
         announce(`所选片段约 ${String(prompt).length} 字，超过 ${SUMMARY_PROMPT_BUDGET} 字上限：少选几条再试`, 'error');
         return null;
       }
-      const config = readApiConfig();
       const task = {
         id: newId(),
         status: 'running',
@@ -6922,7 +6944,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       notifySummaryTasks();
       void (async () => {
         try {
-          const body = await requestSummary(config, readApiKey(), prompt, task.controller.signal);
+          const body = await requestSummary(config, modelKey, prompt, task.controller.signal);
           summaryTaskState.items = summaryTaskState.items.filter((item) => item.id !== task.id);
           notifySummaryTasks();
           const saved = summaryStore.add({
@@ -7184,6 +7206,23 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      */
     function SummaryGraph({ item }) {
       const groups = groupSummarySources(item.sources).slice(0, 12);
+      const [view, setView] = React.useState({ k: 1, x: 0, y: 0 });
+      const drag = React.useRef(null);
+      const cursorPoint = (event) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        return {
+          x: ((event.clientX - rect.left) / Math.max(1, rect.width)) * 640,
+          y: ((event.clientY - rect.top) / Math.max(1, rect.height)) * 380,
+        };
+      };
+      const zoomAt = (event, point, factor) => {
+        event.preventDefault();
+        setView((current) => {
+          const k = Math.min(3, Math.max(0.5, current.k * factor));
+          const ratio = k / current.k;
+          return { k, x: point.x - (point.x - current.x) * ratio, y: point.y - (point.y - current.y) * ratio };
+        });
+      };
       const width = 640;
       const height = 380;
       const cx = width / 2;
@@ -7201,9 +7240,36 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         });
         return { group, x, y, shown, hidden: group.pins.length - shown.length };
       });
-      return h(
+      const svg = h(
         'svg',
-        { className: 'summary-graph', viewBox: '0 0 640 380', role: 'img', 'aria-label': '总结与来源的关系图' },
+        {
+          className: 'summary-graph',
+          viewBox: '0 0 640 380',
+          role: 'img',
+          'aria-label': '总结与来源的关系图',
+          onWheel: (event) => zoomAt(event, cursorPoint(event), event.deltaY < 0 ? 1.12 : 0.89),
+          onPointerDown: (event) => {
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+            const point = cursorPoint(event);
+            drag.current = { pointerId: event.pointerId, x: point.x, y: point.y };
+          },
+          onPointerMove: (event) => {
+            if (!drag.current || drag.current.pointerId !== event.pointerId) return;
+            const point = cursorPoint(event);
+            const dx = point.x - drag.current.x;
+            const dy = point.y - drag.current.y;
+            drag.current = { ...drag.current, x: point.x, y: point.y };
+            setView((current) => ({ ...current, x: current.x + dx, y: current.y + dy }));
+          },
+          onPointerUp: () => {
+            drag.current = null;
+          },
+          onPointerCancel: () => {
+            drag.current = null;
+          },
+        },
+        h('g', { transform: `translate(${view.x} ${view.y}) scale(${view.k})` },
+          nodes.map((node) => h('line', { key: 'e-' + node.group.id, x1: cx, y1: cy, x2: node.x, y2: node.y, className: 'edge' })),
         nodes.map((node) => h('line', { key: 'e-' + node.group.id, x1: cx, y1: cy, x2: node.x, y2: node.y, className: 'edge' })),
         nodes.flatMap((node) =>
           node.shown.map((pin) => h('line', { key: 'pe-' + node.group.id + '-' + pin.key, x1: node.x, y1: node.y, x2: pin.x, y2: pin.y, className: 'edge-soft' })),
@@ -7222,6 +7288,19 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         ),
         h('circle', { cx, cy, r: 26, className: 'center' }),
         h('text', { x: cx, y: cy + 4, textAnchor: 'middle', className: 'center-label' }, '总结'),
+        ),
+      );
+      return h(
+        'div',
+        { className: 'summary-graph-wrap' },
+        svg,
+        h(
+          'div',
+          { className: 'graph-tools' },
+          h('button', { type: 'button', className: 'mini', onClick: (event) => zoomAt(event, { x: 320, y: 190 }, 1.2) }, '＋'),
+          h('button', { type: 'button', className: 'mini', onClick: (event) => zoomAt(event, { x: 320, y: 190 }, 0.83) }, '－'),
+          h('button', { type: 'button', className: 'mini', onClick: () => setView({ k: 1, x: 0, y: 0 }) }, '重置'),
+        ),
       );
     }
 
@@ -8498,6 +8577,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 
       const [, setModelTick] = React.useState(0);
       const modelsNow = readModelsState();
+      // One-shot override: the dropdown picks the model for THIS run only. The default model
+      // is chosen in settings and persisted; changing it here must not move that default.
+      const [runModelId, setRunModelId] = React.useState('');
       const selecting = selectionActive();
       const hiddenSelected = mode === 'session' ? selectedPinEntries().filter((row) => row.sessionId !== sessionId).length : 0;
 
@@ -8528,7 +8610,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           // No forced navigation later: this switch is the "生成中的临时条目" the user asked
           // for, and the task card lives in that list with its own cancel button.
           switchMode('summaries');
-          startSummaryTask(sources, prompt);
+          startSummaryTask(sources, prompt, runModelId || modelsNow.selectedId);
           return;
         }
         copyText(prompt, `已复制提示词（${sources.length} 条片段）`);
@@ -8729,10 +8811,10 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 'select',
                 {
                   className: 'model-picker',
-                  value: modelsNow.selectedId,
+                  value: runModelId || modelsNow.selectedId,
                   title: '这次生成用哪个模型（不改默认）',
                   onChange: (event) => {
-                    selectModel(event.target.value);
+                    setRunModelId(event.target.value);
                     setModelTick((value) => value + 1);
                   },
                 },
