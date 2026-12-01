@@ -35,6 +35,7 @@ const readJson = (key, fallback) => {
 };
 const store = { extraTags: () => ['待整理'], getMode: () => 'session' };
 const summaryStore = { items: () => [] };
+const exportableModels = () => ({ version: 1, selectedId: '', items: [] });
 let barMode = 'both';
 let pinHoverOn = true;
 let shortcutOn = false;
@@ -96,3 +97,4 @@ const suite = createSuite('导出范围：全部 / 单个会话 / 拿不到会�
 }
 
 suite.end();
+
