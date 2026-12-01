@@ -15,6 +15,8 @@ const api = sandbox(
     'backupString',
     'backupTags',
     'anchorQuote',
+    'guessApiFormat',
+    'normalizeModelProfile',
     'normalizeSummarySource',
     'normalizeSummary',
     'backupAnchor',

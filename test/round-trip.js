@@ -32,6 +32,8 @@ const FUNCTIONS = [
   'backupString',
   'backupTags',
   'anchorQuote',
+    'guessApiFormat',
+    'normalizeModelProfile',
     'backupAnchor',
   'backupPin',
   'backupSession',

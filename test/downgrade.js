@@ -9,6 +9,8 @@ const { sandbox, createSuite } = require('./lib');
 const api = sandbox(
   ['normalizeTag', 'normalizeSort', 'backupObject',
   'backupNumber', 'backupString', 'backupTags', 'anchorQuote',
+    'guessApiFormat',
+    'normalizeModelProfile',
     'backupAnchor', 'backupPin', 'backupSession', 'parseBackup'],
   {
     constants: [
@@ -78,9 +80,10 @@ for (const pin of pins) {
 }
 
 // 顶层 data 不多出旧版本会误解的字段
-const DATA_KEYS = ['sessions', 'order', 'sort', 'extraTags', 'msgOrder', 'summaries'];
+const DATA_KEYS = ['sessions', 'order', 'sort', 'extraTags', 'msgOrder', 'summaries', 'models'];
 suite.check('data 只有已知字段', Object.keys(parsed.backup.data).every((key) => DATA_KEYS.includes(key)), Object.keys(parsed.backup.data).join(','));
 suite.check('preferences 只有已知字段', Object.keys(parsed.backup.preferences).every((key) => ['mode', 'barMode', 'hover', 'shortcut', 'tagmgrHeight'].includes(key)));
 
 suite.end();
+
 

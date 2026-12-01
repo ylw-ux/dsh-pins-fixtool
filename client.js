@@ -4969,6 +4969,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           sort: normalizeSort(data.sort),
           extraTags: extraTags.slice(0, BACKUP_MAX_EXTRA_TAGS),
           summaries: summaryStore.items(),
+          models: exportableModels(),
           msgOrder: (() => {
             const saved = readJson(STABLE_ORDER_KEY, null);
             const plain = {};
@@ -5057,6 +5058,17 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         if (summaries.length >= MAX_SUMMARIES) break;
       }
 
+      const models = { version: 1, selectedId: '', items: [] };
+      if (backupObject(data.models) && Array.isArray(data.models.items)) {
+        for (const value of data.models.items) {
+          const model = normalizeModelProfile({ ...(backupObject(value) ? value : {}), remember: false });
+          if (model && models.items.length < 50) models.items.push(model);
+        }
+        models.selectedId = models.items.some((model) => model.id === data.models.selectedId)
+          ? data.models.selectedId
+          : (models.items[0]?.id ?? '');
+      }
+
       const preferences = backupObject(raw.preferences) ? raw.preferences : null;
       return {
         ok: true,
@@ -5072,6 +5084,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             extraTags,
             msgOrder,
             summaries,
+            models,
           },
           preferences: preferences
             ? {
@@ -5227,6 +5240,18 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         else summaryConflicts += 1;
       }
 
+      // Models merge by id and never overwrite: an import can add a provider, not silently
+      // repoint one this machine already uses.
+      const localModels = Array.isArray(local?.models) ? local.models : [];
+      const modelById = new Map(localModels.map((model) => [model.id, model]));
+      const modelAdd = [];
+      let modelDuplicates = 0;
+      for (const model of Array.isArray(backup?.data?.models?.items) ? backup.data.models.items : []) {
+        if (!model?.id) continue;
+        if (modelById.has(model.id)) modelDuplicates += 1;
+        else modelAdd.push(model);
+      }
+
       const extraTags = [];
       for (const tag of backup?.data?.extraTags ?? []) {
         const name = normalizeTag(tag);
@@ -5253,6 +5278,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         summaryAdd,
         summaryDuplicates,
         summaryConflicts,
+        modelAdd,
+        modelDuplicates,
         preferences: backup?.preferences ?? null,
       };
     }
@@ -5272,7 +5299,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     function applyImport(plan, options) {
       const overwrite = options?.overwrite instanceof Set ? options.overwrite : new Set();
       const importPreferences = options?.preferences === true;
-      const keys = [STATE_KEY, EXTRA_TAGS_KEY, STABLE_ORDER_KEY, SUMMARIES_KEY, MODE_KEY, BAR_MODE_KEY, PIN_HOVER_KEY, SHORTCUT_KEY, PANEL_HEIGHT_KEY];
+      const keys = [STATE_KEY, EXTRA_TAGS_KEY, STABLE_ORDER_KEY, SUMMARIES_KEY, MODELS_KEY, MODE_KEY, BAR_MODE_KEY, PIN_HOVER_KEY, SHORTCUT_KEY, PANEL_HEIGHT_KEY];
       const snapshot = new Map();
       let storage = null;
       try {
@@ -5346,6 +5373,11 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         // the ones this machine already holds.
         const summaryItems = [...(plan.summaryAdd ?? []), ...summaryStore.items()];
         storage.setItem(SUMMARIES_KEY, JSON.stringify({ version: SUMMARIES_VERSION, items: summaryItems }));
+        const modelState = readModelsState();
+        storage.setItem(
+          MODELS_KEY,
+          JSON.stringify({ version: 1, selectedId: modelState.selectedId, items: [...(plan.modelAdd ?? []), ...modelState.items] }),
+        );
 
         const prefs = importPreferences ? plan.preferences : null;
         if (prefs) {
@@ -5680,6 +5712,24 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const model = normalizeModelProfile({ id: newId(), name: `新模型 ${state.items.length + 1}`, maxTokens: 8192 });
       writeJson(MODELS_KEY, { version: 1, selectedId: model.id, items: [...state.items, model] });
       return model;
+    }
+
+    /** Models as they go into a backup: no key, and no `remember` claim a new machine cannot honour. */
+    function exportableModels() {
+      const state = readModelsState();
+      return {
+        version: 1,
+        selectedId: state.selectedId,
+        items: state.items.map((model) => ({
+          id: model.id,
+          name: model.name,
+          endpoint: model.endpoint,
+          format: model.format,
+          model: model.model,
+          maxTokens: model.maxTokens,
+          effort: model.effort,
+        })),
+      };
     }
 
     /** One model's key: remembered copy first, then this tab's copy. */
@@ -9114,7 +9164,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             return;
           }
           const local = readJson(STATE_KEY, null);
-          const plan = planImport(parsed.backup, { sessions: backupObject(local) ? local.sessions ?? {} : {}, summaries: summaryStore.items() });
+          const plan = planImport(parsed.backup, { sessions: backupObject(local) ? local.sessions ?? {} : {}, summaries: summaryStore.items(), models: readModelsState().items });
           setPending({ backup: parsed.backup, plan, stats: parsed.stats, fileName: file.name });
           setOverwrite(new Set());
           setImportPrefs(false);
@@ -9159,6 +9209,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           // The denominator: without it, "added 5" cannot be read against the file's size.
           file: { sessions: pending.stats.sessions, pins: pending.stats.pins },
           summaries: { added: pending.plan.summaryAdd.length, duplicates: pending.plan.summaryDuplicates, conflicts: pending.plan.summaryConflicts },
+          models: { added: pending.plan.modelAdd.length, duplicates: pending.plan.modelDuplicates },
           stats: {
             added: result.added,
             overwritten: result.overwritten,
