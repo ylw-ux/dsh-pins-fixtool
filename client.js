@@ -2955,6 +2955,8 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
 .dsh-pins-settings .conflict input,.dsh-pins-settings label.mini input{flex:none;margin:0}
 .dsh-pins-settings label.mini{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
 .dsh-pins-settings .head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dsh-pins-settings .settings-nav{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:6px;
+  padding:6px 0;background:var(--dsw-alias-bg-base)}
 .dsh-pins-settings .head .hint{flex:1 0 100%;margin:2px 0 0}
 .dsh-pins-settings .info{display:inline-flex;align-items:center;justify-content:center;
   width:18px;height:18px;padding:0;border:0;border-radius:var(--dsw-radius-xs);flex:none;
@@ -9118,11 +9120,11 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      * is still one hover away (native tooltip) and one click away (expanded in place), and it
      * no longer owns the width of the page on first sight.
      */
-    function SettingHead({ title, hint }) {
+    function SettingHead({ title, hint, id }) {
       const [open, setOpen] = React.useState(false);
       return h(
-        'div',
-        { className: 'head' },
+      'div',
+      {  className: 'head' , ...(id ? { 'data-dsh-settings': id } : {}) },
         h('h3', null, title),
         h(
           'button',
@@ -9297,8 +9299,34 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       return h(
         'div',
         { className: 'dsh-pins-settings', 'data-dsh-pins': '' },
+        h(
+          'div',
+          { className: 'settings-nav' },
+          [
+            ['general', '通用'],
+            ['models', '模型'],
+            ['prompt', '提示词'],
+            ['backup', '备份'],
+            ['storage', '存储'],
+          ].map(([key, label]) =>
+            h(
+              'button',
+              {
+                key,
+                type: 'button',
+                className: 'mini',
+                onClick: () => {
+                  const section = document.querySelector(`[data-dsh-settings="${key}"]`);
+                  section?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                },
+              },
+              label,
+            ),
+          ),
+        ),
         h(SettingHead, {
           title: '选区浮条',
+          id: 'general',
           hint: hostHasBar
             ? '官方的「引用文本」从 DSH 0.2.2 起提供。选「只用官方」后本插件的浮条不再出现（固定仍可用 Alt+P 和右侧面板）；选「只用我的」会隐藏官方那个按钮，但它的引用渲染照常工作。'
             : '当前 DSH 没有官方的「引用文本」浮条（0.2.2 之前）。此时选「只用官方」等于关掉本插件的浮条——固定仍可用 Alt+P 和右侧面板；选「只用我的」与默认效果相同。',
@@ -9364,6 +9392,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         ),
         h(SettingHead, {
           title: '备份与恢复',
+          id: 'backup',
           hint: 'JSON 备份用于换机器或清缓存后恢复（给机器看）；面板顶部的「导出」是 markdown 提纲（给人看）。导入只合并、不删除：重复的跳过，同一条 id 内容不同时默认保留本机。',
         }),
         h(
@@ -9525,6 +9554,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           : null,
         h(SettingHead, {
           title: '总结 API',
+          id: 'models',
           hint: '填了地址、模型和 key 就直接调用（OpenAI 兼容的 /chat/completions）；没填则「生成总结」改为复制提示词。key 默认只存在这个标签页，勾选「记住」才会写入本机浏览器（明文，仅建议在自己的电脑上使用）。',
         }),
         h(
@@ -9689,6 +9719,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         ),
         h(SettingHead, {
           title: '总结提示词',
+          id: 'prompt',
           hint: '「复制提示词」模式用的模板。默认值随插件发布、永远可用；改坏了点「载入默认提示词」即可恢复。{{sources}} 决定片段插在哪里——删掉它时片段会追加在末尾，不会丢。',
         }),
         h('textarea', {
@@ -9729,6 +9760,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         ),
         h(SettingHead, {
           title: '已用存储',
+          id: 'storage',
           hint: `片段存在这个站点的浏览器存储里，不上传、不同步；清除「Cookie 及其他网站数据」会一并清掉，换端口或域名访问也看不到同一份。百分比按字符数 ÷ 约 ${(STORAGE_CHARS_LIMIT / 10000).toFixed(0)} 万估算（不同浏览器的上限不同，所以标「约」）。${
             reading.ourKeys > 0 ? `本插件目前占用 ${reading.ourKeys} 个存储键。` : ''
           }`,
