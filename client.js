@@ -5677,7 +5677,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     /** Add an empty model and make it current; the user fills it in the settings page. */
     function addModel() {
       const state = readModelsState();
-      const model = normalizeModelProfile({ id: newId(), name: '新模型', maxTokens: 8192 });
+      const model = normalizeModelProfile({ id: newId(), name: `新模型 ${state.items.length + 1}`, maxTokens: 8192 });
       writeJson(MODELS_KEY, { version: 1, selectedId: model.id, items: [...state.items, model] });
       return model;
     }
@@ -9449,7 +9449,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         h(
           'div',
           { className: 'row' },
-          h('span', { className: 'k' }, '模型'),
+          h('span', { className: 'k' }, '模型备注'),
           h(
             'select',
             {
@@ -9464,6 +9464,12 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               ? readModelsState().items.map((model) => h('option', { key: model.id, value: model.id }, model.name))
               : h('option', { value: '' }, '还没有模型'),
           ),
+          h('input', {
+            className: 'api-input',
+            value: apiDraft.name ?? '',
+            placeholder: '这条模型的备注名（下拉里看到的就是它）',
+            onChange: (event) => setApiDraft({ ...apiDraft, name: event.target.value }),
+          }),
           h(
             'button',
             {
@@ -9497,7 +9503,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         h(
           'div',
           { className: 'row' },
-          h('span', { className: 'k' }, '模型'),
+          h('span', { className: 'k' }, '请求模型'),
           h('input', { className: 'api-input', value: apiDraft.model, placeholder: '例如 deepseek-chat', onChange: (event) => setApiDraft({ ...apiDraft, model: event.target.value }) }),
         ),
         h(
@@ -9566,7 +9572,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               type: 'button',
               className: 'mini',
               onClick: () => {
-                saveApiConfig({ endpoint: apiDraft.endpoint, model: apiDraft.model, temperature: apiDraft.temperature, maxTokens: apiDraft.maxTokens, rememberKey: apiDraft.rememberKey, format: apiDraft.format, effort: apiDraft.effort });
+                saveApiConfig({ endpoint: apiDraft.endpoint, model: apiDraft.model, temperature: apiDraft.temperature, maxTokens: apiDraft.maxTokens, rememberKey: apiDraft.rememberKey, format: apiDraft.format, effort: apiDraft.effort, name: apiDraft.name });
                 const ok = saveApiKey(apiDraft.key, apiDraft.rememberKey);
                 saveSummaryQuoteLimit(quoteLimitDraft);
                 setReport({ ok, message: ok ? (apiConfigured() ? 'API 设置已保存' : '已保存，但还没配全（地址 / 模型 / key 都要有）') : '保存失败：存储写不进去' });
