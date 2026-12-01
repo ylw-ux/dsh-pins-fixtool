@@ -2960,6 +2960,8 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
   border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-2);
   color:var(--dsw-alias-label-primary);font:inherit;font-size:var(--dsw-font-xxs-strong-12)}
 .summary-paste{min-height:180px;resize:vertical;line-height:1.6}
+.summary-modal.is-paste{height:auto;max-height:min(84vh,860px)}
+.summary-modal.is-paste .summary-paste{flex:1 1 auto}
 
 /* Prompt editor on the settings page. */
 .dsh-pins-settings .api-input{flex:1;min-width:0;padding:4px 6px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:var(--dsw-font-xxs-strong-12)}
@@ -5882,6 +5884,23 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       }
     }
 
+    /** True when at least one model has endpoint + model + key, regardless of selection. */
+    function anyModelConfigured() {
+      return readModelsState().items.some((model) => {
+        const key = modelKeyFor(model.id) || (model.id === LEGACY_MODEL_ID ? legacyApiKey() : '');
+        return model.endpoint !== '' && model.model !== '' && key !== '';
+      });
+    }
+
+    /** The first usable model id, for actions not tied to the selection. */
+    function firstConfiguredModelId() {
+      const model = readModelsState().items.find((item) => {
+        const key = modelKeyFor(item.id) || (item.id === LEGACY_MODEL_ID ? legacyApiKey() : '');
+        return item.endpoint !== '' && item.model !== '' && key !== '';
+      });
+      return model?.id ?? '';
+    }
+
     /** True when a request could run with the selected model. */
     function apiConfigured() {
       const model = selectedModel();
@@ -7335,7 +7354,12 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               ? h('b', { className: 'summary-title' }, `生成中 · ${Math.max(0, Math.round((now - task.startedAt) / 1000))} 秒`)
               : h('b', { className: 'summary-title' }, '生成失败'),
             task.status === 'running'
-              ? h('div', { className: 'summary-actions' }, h('button', { type: 'button', className: 'mini', onClick: () => cancelSummaryTask(task.id) }, '取消'))
+              ? h(
+                  'div',
+                  { className: 'summary-actions' },
+                  h('button', { type: 'button', className: 'mini', onClick: () => openSummaryModal({ kind: 'stream', taskId: task.id }) }, '查看'),
+                  h('button', { type: 'button', className: 'mini', onClick: () => cancelSummaryTask(task.id) }, '取消'),
+                )
               : h(
                   'div',
                   { className: 'summary-actions' },
@@ -7623,7 +7647,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                           const payload = confirmRegen;
                           setConfirmRegen(null);
                           closeSummaryModal();
-                          const task = startSummaryTask(payload.sources, payload.prompt, selectedModel()?.id, payload.itemId);
+                          const task = startSummaryTask(payload.sources, payload.prompt, firstConfiguredModelId(), payload.itemId);
                           if (task) openSummaryModal({ kind: 'stream', taskId: task.id });
                         },
                       },
@@ -7671,7 +7695,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                   const prompt = buildSummaryPrompt(readPromptTemplate(), sources);
                   // With a model configured this is a real API call, so ask first — it costs
                   // tokens. Without one it falls back to the copy-paste flow.
-                  if (apiConfigured()) {
+                  if (anyModelConfigured()) {
                     setConfirmRegen({ sources, prompt, itemId: item.id });
                     return;
                   }
@@ -7751,7 +7775,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         { className: 'summary-backdrop', onMouseDown: backdrop },
         h(
           'div',
-          { className: 'summary-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': editing ? '重新生成' : '生成总结' },
+          { className: 'summary-modal is-paste', role: 'dialog', 'aria-modal': 'true', 'aria-label': editing ? '重新生成' : '生成总结' },
           h(
             'div',
             { className: 'summary-head' },
