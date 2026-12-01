@@ -5893,6 +5893,50 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       return `${base.trimEnd()}\n\n${blocks}`;
     }
 
+    /** How much of a summary may be embedded into a message; configurable, default 3000. */
+    const SUMMARY_QUOTE_LIMIT_KEY = 'dsh-pins/summary-quote-limit';
+    const SUMMARY_QUOTE_LIMIT_DEFAULT = 3000;
+    const SUMMARY_QUOTE_LIMIT_MAX = 131072;
+
+    function readSummaryQuoteLimit() {
+      const saved = readJson(SUMMARY_QUOTE_LIMIT_KEY, null);
+      const value = typeof saved === 'number' && Number.isFinite(saved) ? saved : SUMMARY_QUOTE_LIMIT_DEFAULT;
+      return Math.max(200, Math.min(SUMMARY_QUOTE_LIMIT_MAX, Math.round(value)));
+    }
+
+    function saveSummaryQuoteLimit(value) {
+      const number = Number(value);
+      const clean = Number.isFinite(number) ? Math.max(200, Math.min(SUMMARY_QUOTE_LIMIT_MAX, Math.round(number))) : SUMMARY_QUOTE_LIMIT_DEFAULT;
+      writeJson(SUMMARY_QUOTE_LIMIT_KEY, clean);
+      return clean;
+    }
+
+    /** The origin line of a quoted summary: what it is and where it came from. */
+    function summaryOrigin(item) {
+      const conversations = new Set((item.sources ?? []).map((source) => source.sessionId)).size;
+      const when = new Date(item.createdAt || Date.now());
+      const pad = (value) => String(value).padStart(2, '0');
+      return `总结「${item.title}」· ${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} · ${conversations} 个对话 · ${(item.sources ?? []).length} 条片段`;
+    }
+
+    /**
+     * The quote body for one summary.
+     *
+     * The cap is a setting because "embed the whole thing" can blow a message (and the model's
+     * context) to pieces, while "always cut it" betrays why someone would quote a summary at
+     * all. When it does cut, the cut is stated in the text — a silently shortened quote reads
+     * as the whole summary.
+     */
+    function buildSummaryQuote(item) {
+      const limit = readSummaryQuoteLimit();
+      const body = String(item.body ?? '');
+      const truncated = body.length > limit;
+      const text = truncated
+        ? `${body.slice(0, limit)}\n\n（已截断：全文 ${body.length} 字，这里引用了前 ${limit} 字）`
+        : body;
+      return { text, origin: summaryOrigin(item), truncated, total: body.length };
+    }
+
     /** A title guess from the body: first non-empty line, trimmed to the title cap. */
     function suggestSummaryTitle(body) {
       const first = String(body ?? '')
@@ -6906,6 +6950,22 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                     },
                   }, '保存')
                 : null,
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'mini',
+                  onClick: () => {
+                    const quote = buildSummaryQuote(item);
+                    void requestQuote({}, quote.text, quote.origin, false).then((outcome) => {
+                      if (outcome.viaClipboard) announce('没有可用的输入框，已把总结引用复制到剪贴板');
+                      else if (outcome.ok) announce(quote.truncated ? `已把总结引用放进输入框（前 ${readSummaryQuoteLimit()} 字）` : '已把总结引用放进输入框');
+                      else announce(`引用失败：${outcome.message ?? outcome.reason ?? '未知原因'}`, 'error');
+                    });
+                  },
+                },
+                '引用到输入框',
+              ),
               h('button', { type: 'button', className: 'mini', onClick: () => copyText(item.body, '已复制总结正文') }, '复制正文'),
               h('button', { type: 'button', className: 'mini', onClick: () => openSummaryModal({ kind: 'paste', prompt: buildSummaryPrompt(readPromptTemplate(), item.sources.map((source) => ({ sessionTitle: source.sessionTitle, turn: source.turn, text: source.excerpt }))), sources: item.sources, editing: item }) }, '重新生成'),
               h('button', {
@@ -8818,6 +8878,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const [report, setReport] = React.useState(null);
       const [promptDraft, setPromptDraft] = React.useState(() => readPromptTemplate());
       const [apiDraft, setApiDraft] = React.useState(() => ({ ...readApiConfig(), key: readApiKey() }));
+      const [quoteLimitDraft, setQuoteLimitDraft] = React.useState(() => readSummaryQuoteLimit());
       const fileRef = React.useRef(null);
       const scopedSession = currentSessionId(context);
 
@@ -9214,6 +9275,21 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           h('span', { className: 'hint' }, '思考型模型要留够额度，否则正文会是空的'),
         ),
         h(
+          'div',
+          { className: 'row' },
+          h('span', { className: 'k' }, '引用上限'),
+          h('input', {
+            className: 'api-input',
+            type: 'number',
+            min: 200,
+            max: 131072,
+            step: 500,
+            value: quoteLimitDraft,
+            onChange: (event) => setQuoteLimitDraft(Number(event.target.value) || 0),
+          }),
+          h('span', { className: 'hint' }, '把总结引用进输入框时最多嵌入多少字；超出会在引用里注明「已截断」'),
+        ),
+        h(
           'label',
           { className: 'mini' },
           h('input', {
@@ -9234,6 +9310,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               onClick: () => {
                 saveApiConfig({ endpoint: apiDraft.endpoint, model: apiDraft.model, temperature: apiDraft.temperature, maxTokens: apiDraft.maxTokens, rememberKey: apiDraft.rememberKey, format: apiDraft.format });
                 const ok = saveApiKey(apiDraft.key, apiDraft.rememberKey);
+                saveSummaryQuoteLimit(quoteLimitDraft);
                 setReport({ ok, message: ok ? (apiConfigured() ? 'API 设置已保存' : '已保存，但还没配全（地址 / 模型 / key 都要有）') : '保存失败：存储写不进去' });
               },
             },
