@@ -2889,7 +2889,7 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
 /* The modal lives in shell.overlay, outside .dsh-pins-root, so its selectors stand alone. */
 .summary-backdrop{position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;
   padding:24px;background:color-mix(in srgb,var(--dsw-alias-label-primary) 28%,transparent)}
-.summary-modal{display:flex;flex-direction:column;gap:8px;width:min(720px,calc(100vw - 48px));
+.summary-modal{position:relative;display:flex;flex-direction:column;gap:8px;width:min(720px,calc(100vw - 48px));
   height:min(78vh,820px);padding:14px 16px;overflow:hidden;
   border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);
   background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);
@@ -2913,6 +2913,11 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
 .summary-body.md-body pre code{padding:0;background:none}
 .summary-body.md-body a{color:var(--dsw-alias-state-business-primary);text-decoration:underline}
 .summary-body.md-body hr{margin:.8em 0;border:0;border-top:1px solid var(--dsw-alias-border-l2)}
+.summary-body.md-body .md-table{width:100%;border-collapse:collapse;margin:0 0 .6em;font-size:inherit}
+.summary-body.md-body .md-table th,.summary-body.md-body .md-table td{padding:4px 6px;text-align:left;vertical-align:top;
+  border:1px solid var(--dsw-alias-border-l2)}
+.summary-body.md-body .md-table th{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary)}
+.summary-body.md-body ul ul,.summary-body.md-body ul ol,.summary-body.md-body ol ul,.summary-body.md-body ol ol{margin:.15em 0 .15em 0}
 .summary-sources{display:flex;flex-direction:column;gap:4px;flex:0 0 auto;min-height:72px;max-height:60vh;
   overflow:auto;padding-top:2px;border-top:1px solid var(--dsw-alias-border-l2)}
 .summary-resizer{position:sticky;top:0;z-index:1;flex:none;height:6px;margin:0 0 4px;cursor:ns-resize;
@@ -2921,6 +2926,9 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
 .summary-source{display:flex;flex-direction:column;gap:1px;font-size:var(--dsw-font-xxs-strong-12)}
 .summary-source-where{color:var(--dsw-alias-label-secondary)}
 .summary-source-excerpt{color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.summary-confirm{position:absolute;inset:0;z-index:3;display:flex;flex-direction:column;gap:10px;
+  align-items:center;justify-content:center;padding:24px;text-align:center;
+  background:var(--dsw-alias-bg-overlay)}
 .summary-tabs{display:flex;gap:6px}
 .summary-tabs .mini[data-on]{background:var(--dsw-alias-interactive-bg-hover-solid);border-color:var(--dsw-alias-border-l2)}
 .summary-graph-wrap{position:relative;flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center}
@@ -5612,6 +5620,12 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     /** The editable prompt template; its default ships in this file and is always available. */
     const PROMPT_KEY = 'dsh-pins/prompt';
     const MAX_SUMMARIES = 500;
+    /** Drafts are scratch space: keep them for a day, then let them go on the next load. */
+    const SUMMARY_DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
+
+    function summaryLastActivity(item) {
+      return Math.max(Number(item?.createdAt) || 0, Number(item?.editedAt) || 0);
+    }
     const MAX_SUMMARY_BODY = 20000;
     const MAX_SUMMARY_TITLE = 120;
     /** Per-source excerpt kept with a summary: enough to recognise it after the pin is gone. */
@@ -5986,6 +6000,108 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       return content.trim();
     }
 
+    /**
+     * Stream one summary.
+     *
+     * Both wire formats answer with SSE, in different event shapes; some gateways ignore
+     * `stream` and send a single JSON body, which is handled as a fallback. Deltas are pushed
+     * to `onDelta` as they arrive so the modal can show words instead of a spinner.
+     */
+    async function streamSummary(config, key, prompt, signal, onDelta) {
+      const format = guessApiFormat(config.format || config.endpoint);
+      const endpoint = String(config.endpoint ?? '').trim();
+      if (endpoint === '') throw new Error('还没有填 API 地址');
+      const headers = { 'content-type': 'application/json' };
+      let body;
+      if (format === 'anthropic') {
+        headers['x-api-key'] = key;
+        headers['anthropic-version'] = '2023-06-01';
+        headers['anthropic-dangerous-direct-browser-access'] = 'true';
+        body = {
+          model: config.model,
+          max_tokens: config.maxTokens,
+          stream: true,
+          messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
+        };
+      } else {
+        headers.authorization = `Bearer ${key}`;
+        body = {
+          model: config.model,
+          max_tokens: config.maxTokens,
+          stream: true,
+          messages: [{ role: 'user', content: prompt }],
+        };
+      }
+      const extra = parseApiExtraParams(config.effort);
+      if (!extra.ok) throw new Error(`思考强度 / 附加参数：${extra.error}`);
+      if (extra.value) {
+        for (const [name, value] of Object.entries(extra.value)) {
+          if (API_RESERVED_PARAMS.has(name)) throw new Error(`附加参数不能覆盖 ${name}`);
+          body[name] = value;
+        }
+      }
+      const response = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(body), signal });
+      const contentType = response.headers.get('content-type') ?? '';
+      const readJsonContent = (data) =>
+        format === 'anthropic'
+          ? (Array.isArray(data?.content) ? data.content.filter((part) => part?.type === 'text').map((part) => part.text).join('') : '')
+          : String(data?.choices?.[0]?.message?.content ?? '');
+      if (!response.ok) {
+        const text = await response.text();
+        throw apiErrorFor(response.status, text);
+      }
+      if (!contentType.includes('text/event-stream') || !response.body) {
+        const text = await response.text();
+        let data = null;
+        try {
+          data = JSON.parse(text);
+        } catch {
+          throw new Error('返回的内容不是 JSON：检查地址是否指向了网页而不是 API');
+        }
+        const content = readJsonContent(data);
+        if (content.trim() === '') throw new Error('模型没有返回正文（空内容）');
+        onDelta(content);
+        return content.trim();
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let out = '';
+      const handleLine = (line) => {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) return;
+        const payload = trimmed.slice(5).trim();
+        if (payload === '' || payload === '[DONE]') return;
+        let event = null;
+        try {
+          event = JSON.parse(payload);
+        } catch {
+          return;
+        }
+        let delta = '';
+        if (format === 'anthropic') {
+          if (event?.type === 'content_block_delta' && event?.delta?.type === 'text_delta') delta = String(event.delta.text ?? '');
+        } else {
+          delta = String(event?.choices?.[0]?.delta?.content ?? '');
+        }
+        if (delta !== '') {
+          out += delta;
+          onDelta(delta);
+        }
+      };
+      for (;;) {
+        const { done: finished, value } = await reader.read();
+        if (finished) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines) handleLine(line);
+      }
+      if (buffer !== '') handleLine(buffer);
+      if (out.trim() === '') throw new Error('模型没有返回正文（流式响应为空）');
+      return out.trim();
+    }
+
     /** One source record as stored with a summary. */
     function normalizeSummarySource(value) {
       if (!backupObject(value)) return null;
@@ -6032,9 +6148,16 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const source = backupObject(raw) && Array.isArray(raw.items) ? raw.items : [];
       const items = [];
       const seen = new Set();
+      const now = Date.now();
       for (const value of source) {
         const summary = normalizeSummary(value);
         if (!summary || seen.has(summary.id)) continue;
+        // Expired drafts are dropped on read, not on a timer: a background timer would have to
+        // run while the page is open just to delete something nobody is looking at.
+        if (summary.draft && now - summaryLastActivity(summary) > SUMMARY_DRAFT_TTL_MS) {
+          console.info('[dsh-pins] 过期草稿已清理', { id: summary.id, at: new Date(summaryLastActivity(summary)).toISOString() });
+          continue;
+        }
         seen.add(summary.id);
         items.push(summary);
         if (items.length >= MAX_SUMMARIES) break;
@@ -6910,7 +7033,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      * lose a request that already costs money. Cancel is an AbortController, so it actually
      * stops the call instead of only hiding it.
      */
-    function startSummaryTask(sources, prompt, modelId) {
+    function startSummaryTask(sources, prompt, modelId, replaceId) {
       if (runningSummaryTask()) {
         announce('已经有一条总结在生成中，先等它结束或取消它', 'error');
         return null;
@@ -6940,6 +7063,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         startedAt: Date.now(),
         sources,
         prompt,
+        replaceId: replaceId ?? null,
+        text: '',
+        lastNotify: 0,
         error: '',
         controller: new AbortController(),
       };
@@ -6947,21 +7073,32 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       notifySummaryTasks();
       void (async () => {
         try {
-          const body = await requestSummary(config, modelKey, prompt, task.controller.signal);
+          const body = await streamSummary(config, modelKey, prompt, task.controller.signal, (delta) => {
+            task.text += delta;
+            const now = Date.now();
+            // Repaint at most ~16 times a second: every token would re-render the whole modal.
+            if (now - task.lastNotify > 60) {
+              task.lastNotify = now;
+              notifySummaryTasks();
+            }
+          });
           summaryTaskState.items = summaryTaskState.items.filter((item) => item.id !== task.id);
           notifySummaryTasks();
-          const saved = summaryStore.add({
-            id: newId(),
-            title: suggestSummaryTitle(body),
-            body,
-            createdAt: Date.now(),
-            model: config.model,
-            draft: true,
-            sources,
-          });
+          const existing = replaceId ? summaryStore.get(replaceId) : null;
+          const saved = replaceId && existing
+            ? summaryStore.update(replaceId, { body, model: config.model, sources: sources.length > 0 ? sources : existing.sources })
+            : summaryStore.add({
+                id: newId(),
+                title: suggestSummaryTitle(body),
+                body,
+                createdAt: Date.now(),
+                model: config.model,
+                draft: true,
+                sources,
+              });
           if (saved) {
             openSummaryModal({ kind: 'view', id: saved.id });
-            announce('总结已生成（草稿）：看完点「保存」', 'info');
+            announce(existing ? '已按新内容重新生成' : '总结已生成（草稿）：看完点「保存」', 'info');
           } else {
             announce('总结生成了，但保存失败：存储写不进去', 'error');
           }
@@ -7081,17 +7218,69 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           blocks.push(h('blockquote', { key: `md-q${id++}` }, renderInline(quote.join(' '), `md-q${id}`)));
           continue;
         }
-        if (/^\s*([-*+]|\d+[.)])\s+/.test(line)) {
+        if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[index + 1] ?? '') && (lines[index + 1] ?? '').includes('-')) {
           flush();
-          const ordered = /^\s*\d/.test(line);
-          const items = [];
-          while (index < lines.length && (ordered ? /^\s*\d+[.)]\s+/ : /^\s*[-*+]\s+/).test(lines[index])) {
-            items.push(lines[index].replace(ordered ? /^\s*\d+[.)]\s+/ : /^\s*[-*+]\s+/, ''));
+          const cells = (row) =>
+            row
+              .trim()
+              .replace(/^\||\|$/g, '')
+              .split('|')
+              .map((cell) => cell.trim());
+          const header = cells(line);
+          index += 2; // 表头 + 分隔行
+          const rows = [];
+          while (index < lines.length && /^\s*\|.*\|\s*$/.test(lines[index])) {
+            rows.push(cells(lines[index]));
             index += 1;
           }
+          const tableId = id++;
           blocks.push(
-            h(ordered ? 'ol' : 'ul', { key: `md-l${id++}` }, items.map((item, itemIndex) => h('li', { key: `md-li${id}-${itemIndex}` }, renderInline(item, `md-li${id}-${itemIndex}`)))),
+            h(
+              'table',
+              { key: `md-t${tableId}`, className: 'md-table' },
+              h('thead', null, h('tr', null, header.map((cell, cellIndex) => h('th', { key: `md-th${tableId}-${cellIndex}` }, renderInline(cell, `md-th${tableId}-${cellIndex}`))))),
+              h(
+                'tbody',
+                null,
+                rows.map((row, rowIndex) =>
+                  h('tr', { key: `md-tr${tableId}-${rowIndex}` }, row.map((cell, cellIndex) => h('td', { key: `md-td${tableId}-${rowIndex}-${cellIndex}` }, renderInline(cell, `md-td${tableId}-${rowIndex}-${cellIndex}`)))),
+                ),
+              ),
+            ),
           );
+          continue;
+        }
+        if (/^\s*([-*+]|\d+[.)])\s+/.test(line)) {
+          flush();
+          // 嵌套按缩进计算（最多 3 层）；列表项可带子列表，缩进不规范的退化为同级。
+          const items = [];
+          const stack = [{ depth: -1, children: items }];
+          while (index < lines.length) {
+            const match = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(lines[index]);
+            if (!match) break;
+            const depth = Math.min(3, Math.floor(match[1].replace(/\t/g, '  ').length / 2));
+            while (stack.length > 1 && stack[stack.length - 1].depth >= depth) stack.pop();
+            const item = { text: match[3], ordered: /\d/.test(match[2]), children: [] };
+            stack[stack.length - 1].children.push(item);
+            stack.push({ depth, children: item.children });
+            index += 1;
+          }
+          const renderItems = (nodes, depth) => {
+            const ordered = nodes[0]?.ordered === true;
+            return h(
+              ordered ? 'ol' : 'ul',
+              { key: `md-l${id++}` },
+              nodes.map((item, itemIndex) =>
+                h(
+                  'li',
+                  { key: `md-li-${depth}-${itemIndex}` },
+                  renderInline(item.text, `md-li-${depth}-${itemIndex}`),
+                  item.children.length > 0 ? renderItems(item.children, depth + 1) : null,
+                ),
+              ),
+            );
+          };
+          blocks.push(renderItems(items, 0));
           continue;
         }
         if (line.trim() === '') {
@@ -7168,7 +7357,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             { key: item.id, className: 'summary-card', role: 'button', tabIndex: 0, onClick: () => onOpen(item.id), onKeyDown: (event) => (event.key === 'Enter' || event.key === ' ' ? onOpen(item.id) : null) },
             h('b', { className: 'summary-title' }, item.title),
             h('div', { className: 'summary-meta' }, summaryMetaLine(item)),
-            item.draft ? h('span', { className: 'summary-draft' }, '草稿') : null,
+            item.draft
+              ? h('span', { className: 'summary-draft' }, '草稿 · 剩 ' + Math.max(0, Math.ceil((SUMMARY_DRAFT_TTL_MS - (Date.now() - summaryLastActivity(item))) / 3600000)) + ' 小时')
+              : null,
           ),
         ),
       );
@@ -7317,6 +7508,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       // open, and a max-height let it collapse to one line. Dragging the bar adjusts it.
       const [sourcesHeight, setSourcesHeight] = React.useState(180);
       const resizeRef = React.useRef(null);
+      const [confirmRegen, setConfirmRegen] = React.useState(null);
+      const [, setTaskTick] = React.useState(0);
+      React.useEffect(() => subscribeSummaryTasks(() => setTaskTick((value) => value + 1)), []);
       React.useEffect(() => {
         const off = subscribeSummaryUi(() => {
           setCurrent(summaryUiState.current);
@@ -7411,6 +7605,33 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                   ),
                 )
               : null,
+            confirmRegen
+              ? h(
+                  'div',
+                  { className: 'summary-confirm', role: 'alertdialog' },
+                  h('p', null, '将再次调用 API 生成总结，会消耗 token。'),
+                  h(
+                    'div',
+                    { className: 'summary-actions' },
+                    h('button', { type: 'button', className: 'mini', onClick: () => setConfirmRegen(null) }, '取消'),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'mini primary',
+                        onClick: () => {
+                          const payload = confirmRegen;
+                          setConfirmRegen(null);
+                          closeSummaryModal();
+                          const task = startSummaryTask(payload.sources, payload.prompt, selectedModel()?.id, payload.itemId);
+                          if (task) openSummaryModal({ kind: 'stream', taskId: task.id });
+                        },
+                      },
+                      '确定',
+                    ),
+                  ),
+                )
+              : null,
             h(
               'div',
               { className: 'summary-actions' },
@@ -7442,7 +7663,21 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 '引用到输入框',
               ),
               h('button', { type: 'button', className: 'mini', onClick: () => copyText(item.body, '已复制总结正文') }, '复制正文'),
-              h('button', { type: 'button', className: 'mini', onClick: () => openSummaryModal({ kind: 'paste', prompt: buildSummaryPrompt(readPromptTemplate(), item.sources.map((source) => ({ sessionTitle: source.sessionTitle, turn: source.turn, text: source.excerpt }))), sources: item.sources, editing: item }) }, '重新生成'),
+              h('button', {
+                type: 'button',
+                className: 'mini',
+                onClick: () => {
+                  const sources = item.sources.map((source) => ({ sessionTitle: source.sessionTitle, turn: source.turn, text: source.excerpt }));
+                  const prompt = buildSummaryPrompt(readPromptTemplate(), sources);
+                  // With a model configured this is a real API call, so ask first — it costs
+                  // tokens. Without one it falls back to the copy-paste flow.
+                  if (apiConfigured()) {
+                    setConfirmRegen({ sources, prompt, itemId: item.id });
+                    return;
+                  }
+                  openSummaryModal({ kind: 'paste', prompt, sources, editing: item });
+                },
+              }, '重新生成'),
               h('button', {
                 type: 'button',
                 className: 'mini danger',
@@ -7452,6 +7687,33 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                   if (removed) close();
                 },
               }, '删除'),
+            ),
+          ),
+        );
+      }
+
+      if (current.kind === 'stream') {
+        const task = summaryTaskState.items.find((item) => item.id === current.taskId);
+        return h(
+          'div',
+          { className: 'summary-backdrop', onMouseDown: backdrop },
+          h(
+            'div',
+            { className: 'summary-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': '生成中' },
+            h(
+              'div',
+              { className: 'summary-head' },
+              h('b', { className: 'summary-title' }, task ? '生成中…' : '生成已结束'),
+              h('button', { type: 'button', className: 'mini', onClick: close, title: '关闭（任务继续在前台列表里）' }, '✕'),
+            ),
+            h('div', { className: 'summary-sub' }, task ? '模型正在返回内容，可以随时取消' : '结果已保存为草稿'),
+            h('div', { className: 'summary-body md-body' }, task?.text ? task.text : '正在等待模型返回…'),
+            h(
+              'div',
+              { className: 'summary-actions' },
+              task
+                ? h('button', { type: 'button', className: 'mini danger', onClick: () => { cancelSummaryTask(current.taskId); close(); } }, '取消生成')
+                : h('button', { type: 'button', className: 'mini', onClick: close }, '关闭'),
             ),
           ),
         );
@@ -8637,7 +8899,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           // No forced navigation later: this switch is the "生成中的临时条目" the user asked
           // for, and the task card lives in that list with its own cancel button.
           switchMode('summaries');
-          startSummaryTask(sources, prompt, runModelId || modelsNow.selectedId);
+          const task = startSummaryTask(sources, prompt, runModelId || modelsNow.selectedId);
+          if (task) openSummaryModal({ kind: 'stream', taskId: task.id });
           return;
         }
         copyText(prompt, `已复制提示词（${sources.length} 条片段）`);
