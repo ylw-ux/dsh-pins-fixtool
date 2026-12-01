@@ -5807,6 +5807,13 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         else globalThis.sessionStorage?.setItem(storageKey, key);
         if (remember && key !== '') globalThis.localStorage?.setItem(storageKey, key);
         else globalThis.localStorage?.removeItem(storageKey);
+        // The migrated profile also reads the old single-key location as a fallback. Leaving
+        // that copy behind is why deleting the key did not stick: the next read "found" it
+        // again. Clear it whenever this model is written, empty or not.
+        if (model.id === LEGACY_MODEL_ID) {
+          globalThis.localStorage?.removeItem(API_SECRET_KEY);
+          globalThis.sessionStorage?.removeItem(API_SECRET_KEY);
+        }
         return true;
       } catch (error) {
         console.error('[dsh-pins] 保存 API key 失败', error);
@@ -9638,6 +9645,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               onClick: () => {
                 saveApiConfig({ endpoint: apiDraft.endpoint, model: apiDraft.model, temperature: apiDraft.temperature, maxTokens: apiDraft.maxTokens, rememberKey: apiDraft.rememberKey, format: apiDraft.format, effort: apiDraft.effort, name: apiDraft.name });
                 const ok = saveApiKey(apiDraft.key, apiDraft.rememberKey);
+                // Reflect what storage actually holds: the field must not keep a value that
+                // was just cleared.
+                setApiDraft({ ...readApiConfig(), key: readApiKey() });
                 saveSummaryQuoteLimit(quoteLimitDraft);
                 setReport({ ok, message: ok ? (apiConfigured() ? 'API 设置已保存' : '已保存，但还没配全（地址 / 模型 / key 都要有）') : '保存失败：存储写不进去' });
               },
