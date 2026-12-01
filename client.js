@@ -5892,6 +5892,34 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       });
     }
 
+    /** The model that produced a summary: stored id first, then a name match for old records. */
+    function summaryModelId(item) {
+      const state = readModelsState();
+      const direct = state.items.find((model) => model.id === item?.modelId);
+      if (direct) return direct.id;
+      const byName = state.items.find((model) => model.model !== '' && model.model === item?.model);
+      return byName?.id ?? '';
+    }
+
+    /**
+     * Resolve the model a regenerate should use.
+     *
+     * Deliberately no "pick any configured model" fallback: using a different model than the
+     * one the summary belongs to is a decision the user must see, not one the code makes for
+     * them. If neither the original nor the current default is usable, it refuses out loud.
+     */
+    function resolveRegenerateModel(item) {
+      const originalId = summaryModelId(item);
+      if (originalId !== '' && modelReady(originalId)) {
+        return { modelId: originalId, reason: '' };
+      }
+      const fallback = selectedModel();
+      if (fallback && modelReady(fallback.id)) {
+        return { modelId: fallback.id, reason: originalId === '' ? '这条总结没有记录模型，将使用当前默认模型' : '原模型当前不可用，将使用当前默认模型' };
+      }
+      return { modelId: '', reason: '这条总结的模型和当前默认模型都不可用：去设置 › 模型管理里填好 key 再试' };
+    }
+
     /** The first usable model id, for actions not tied to the selection. */
     function firstConfiguredModelId() {
       const model = readModelsState().items.find((item) => {
@@ -6165,6 +6193,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         createdAt: backupNumber(value.createdAt, Date.now()),
         editedAt: backupNumber(value.editedAt, 0) || 0,
         model: backupString(value.model, 80),
+        // Which profile produced it. Without this, "regenerate" had to guess — and guessing
+        // is exactly how a disabled model silently came back to life.
+        modelId: backupString(value.modelId, 80),
         draft: value.draft === true,
         sources,
       };
@@ -7113,13 +7144,14 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           notifySummaryTasks();
           const existing = replaceId ? summaryStore.get(replaceId) : null;
           const saved = replaceId && existing
-            ? summaryStore.update(replaceId, { body, model: config.model, sources: sources.length > 0 ? sources : existing.sources })
+            ? summaryStore.update(replaceId, { body, model: config.model, modelId: config.id ?? existing.modelId, sources: sources.length > 0 ? sources : existing.sources })
             : summaryStore.add({
                 id: newId(),
                 title: suggestSummaryTitle(body),
                 body,
                 createdAt: Date.now(),
                 model: config.model,
+                modelId: config.id ?? '',
                 draft: true,
                 sources,
               });
@@ -7641,7 +7673,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               ? h(
                   'div',
                   { className: 'summary-confirm', role: 'alertdialog' },
-                  h('p', null, '将再次调用 API 生成总结，会消耗 token。'),
+                  h('p', null, `将使用「${readModelsState().items.find((model) => model.id === confirmRegen.modelId)?.name ?? '模型'}」再次调用 API 生成总结，会消耗 token。`),
+                  confirmRegen.note ? h('p', { className: 'hint' }, confirmRegen.note) : null,
                   h(
                     'div',
                     { className: 'summary-actions' },
@@ -7655,7 +7688,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                           const payload = confirmRegen;
                           setConfirmRegen(null);
                           closeSummaryModal();
-                          const task = startSummaryTask(payload.sources, payload.prompt, firstConfiguredModelId(), payload.itemId);
+                          const task = startSummaryTask(payload.sources, payload.prompt, payload.modelId, payload.itemId);
                           if (task) openSummaryModal({ kind: 'stream', taskId: task.id });
                         },
                       },
@@ -7705,8 +7738,19 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                   const prompt = buildSummaryPrompt(readPromptTemplate(), promptSources);
                   // With a model configured this is a real API call, so ask first — it costs
                   // tokens. Without one it falls back to the copy-paste flow.
+                  const resolved = resolveRegenerateModel(item);
+                  if (resolved.modelId !== '') {
+                    setConfirmRegen({
+                      sources: item.sources,
+                      prompt,
+                      itemId: item.id,
+                      modelId: resolved.modelId,
+                      note: resolved.reason,
+                    });
+                    return;
+                  }
                   if (anyModelConfigured()) {
-                    setConfirmRegen({ sources: item.sources, prompt, itemId: item.id });
+                    announce(resolved.reason, 'error');
                     return;
                   }
                   openSummaryModal({ kind: 'paste', prompt, sources: item.sources, editing: item });
@@ -9143,7 +9187,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                   },
                 },
                 modelsNow.items.length > 0
-                  ? modelsNow.items.map((model) => h('option', { key: model.id, value: model.id }, model.name))
+                  ? modelsNow.items.map((model) => h('option', { key: model.id, value: model.id }, model.name + (modelReady(model.id) ? '' : '（未配置）')))
                   : h('option', { value: '' }, '未配置模型'),
               ),
               h('button', { type: 'button', className: 'tool', onClick: generateSummary }, '生成总结'),
@@ -9969,7 +10013,7 @@ h(SettingHead, {
               },
             },
             readModelsState().items.length > 0
-              ? readModelsState().items.map((model) => h('option', { key: model.id, value: model.id }, model.name))
+              ? readModelsState().items.map((model) => h('option', { key: model.id, value: model.id }, model.name + (modelReady(model.id) ? '' : '（未配置）')))
               : h('option', { value: '' }, '还没有模型（点「新建模型」开始）'),
           ),
           h('input', {
