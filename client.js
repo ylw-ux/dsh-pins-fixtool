@@ -5735,11 +5735,18 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     /** One model's key: remembered copy first, then this tab's copy. */
     function modelKeyFor(id) {
       try {
-        return (
+        const value =
           globalThis.localStorage?.getItem(MODEL_SECRET_PREFIX + id) ||
           globalThis.sessionStorage?.getItem(MODEL_SECRET_PREFIX + id) ||
-          ''
-        );
+          '';
+        // A key is never JSON. A value that parses like one means something else wrote here
+        // (an import, a migration, a hand edit); showing it in a password field would tell
+        // the user "the key is filled" when it is not.
+        if (/^[\[{]/.test(value.trim())) {
+          console.warn('[dsh-pins] 存储里的 API key 看起来是 JSON，已忽略', { modelId: id });
+          return '';
+        }
+        return value;
       } catch {
         return '';
       }
@@ -9229,6 +9236,11 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         });
         if (!saved.ok) setReport({ ok: true, message: `导入完成：${summary}（报告文件未能保存）` });
         setPending(null);
+        // The import may have added models or replaced the selected one: reload the editor so
+        // the Key field cannot keep showing a value that no longer belongs to this model.
+        setApiDraft({ ...readApiConfig(), key: readApiKey() });
+        setQuoteLimitDraft(readSummaryQuoteLimit());
+        setPromptDraft(readPromptTemplate());
       };
 
       const openFullDiff = () => {
@@ -9562,6 +9574,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           { className: 'row' },
           h('span', { className: 'k' }, 'Key'),
           h('input', { className: 'api-input', type: 'password', value: apiDraft.key, placeholder: 'sk-…', onChange: (event) => setApiDraft({ ...apiDraft, key: event.target.value }) }),
+          h('span', { className: 'hint' }, String(apiDraft.key ?? '').trim() === '' ? '未填写（生成时会提示）' : '已填写'),
         ),
         h(
           'div',
