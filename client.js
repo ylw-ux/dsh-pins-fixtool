@@ -2890,7 +2890,7 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
 .summary-backdrop{position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;
   padding:24px;background:color-mix(in srgb,var(--dsw-alias-label-primary) 28%,transparent)}
 .summary-modal{display:flex;flex-direction:column;gap:8px;width:min(720px,calc(100vw - 48px));
-  max-height:min(76vh,760px);padding:14px 16px;overflow:hidden;
+  height:min(78vh,820px);padding:14px 16px;overflow:hidden;
   border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);
   background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);
   box-shadow:var(--dsw-elevation-prominent)}
@@ -2898,7 +2898,7 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
 .summary-head .summary-title{flex:1;min-width:0;font-size:var(--dsw-font-xs-strong-13);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .summary-sub{font-size:var(--dsw-font-xxs-strong-12);color:var(--dsw-alias-label-tertiary)}
-.summary-body{flex:1 1 auto;min-height:80px;overflow:auto;white-space:pre-wrap;line-height:1.7;
+.summary-body{flex:1 1 auto;min-height:0;overflow:auto;white-space:pre-wrap;line-height:1.7;
   font-size:var(--dsw-font-xs-strong-13)}
 .summary-body.md-body{white-space:normal}
 .summary-body.md-body p{margin:0 0 .6em}
@@ -2913,15 +2913,18 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
 .summary-body.md-body pre code{padding:0;background:none}
 .summary-body.md-body a{color:var(--dsw-alias-state-business-primary);text-decoration:underline}
 .summary-body.md-body hr{margin:.8em 0;border:0;border-top:1px solid var(--dsw-alias-border-l2)}
-.summary-sources{display:flex;flex-direction:column;gap:4px;max-height:26vh;overflow:auto;
-  padding-top:6px;border-top:1px solid var(--dsw-alias-border-l2)}
+.summary-sources{display:flex;flex-direction:column;gap:4px;flex:0 0 auto;min-height:72px;max-height:60vh;
+  overflow:auto;padding-top:2px;border-top:1px solid var(--dsw-alias-border-l2)}
+.summary-resizer{position:sticky;top:0;z-index:1;flex:none;height:6px;margin:0 0 4px;cursor:ns-resize;
+  background:var(--dsw-alias-bg-overlay);border-bottom:1px solid var(--dsw-alias-border-l1)}
+.summary-resizer:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .summary-source{display:flex;flex-direction:column;gap:1px;font-size:var(--dsw-font-xxs-strong-12)}
 .summary-source-where{color:var(--dsw-alias-label-secondary)}
 .summary-source-excerpt{color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .summary-tabs{display:flex;gap:6px}
 .summary-tabs .mini[data-on]{background:var(--dsw-alias-interactive-bg-hover-solid);border-color:var(--dsw-alias-border-l2)}
-.summary-graph-wrap{position:relative}
-.summary-graph{width:100%;height:auto;max-height:52vh;display:block;touch-action:none;cursor:grab;user-select:none}
+.summary-graph-wrap{position:relative;flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center}
+.summary-graph{width:100%;height:100%;display:block;touch-action:none;cursor:grab;user-select:none}
 .summary-graph:active{cursor:grabbing}
 .graph-tools{position:absolute;right:6px;top:6px;display:flex;gap:4px}
 .summary-graph .edge{stroke:var(--dsw-alias-border-l2);stroke-width:1.2}
@@ -7310,6 +7313,10 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const [text, setText] = React.useState('');
       const [title, setTitle] = React.useState('');
       const [tab, setTab] = React.useState('body');
+      // The sources panel has its own height: on the graph tab there is no body to push it
+      // open, and a max-height let it collapse to one line. Dragging the bar adjusts it.
+      const [sourcesHeight, setSourcesHeight] = React.useState(180);
+      const resizeRef = React.useRef(null);
       React.useEffect(() => {
         const off = subscribeSummaryUi(() => {
           setCurrent(summaryUiState.current);
@@ -7372,7 +7379,27 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             item.sources.length > 0
               ? h(
                   'div',
-                  { className: 'summary-sources' },
+                  { className: 'summary-sources', style: { height: `${Math.round(sourcesHeight)}px` } },
+                  h('div', {
+                    className: 'summary-resizer',
+                    title: '拖动调整来源区高度',
+                    onPointerDown: (event) => {
+                      event.currentTarget.setPointerCapture?.(event.pointerId);
+                      resizeRef.current = { pointerId: event.pointerId, y: event.clientY, height: sourcesHeight };
+                    },
+                    onPointerMove: (event) => {
+                      const drag = resizeRef.current;
+                      if (!drag || drag.pointerId !== event.pointerId) return;
+                      const next = drag.height + (drag.y - event.clientY);
+                      setSourcesHeight(Math.max(72, Math.min(window.innerHeight * 0.6, next)));
+                    },
+                    onPointerUp: () => {
+                      resizeRef.current = null;
+                    },
+                    onPointerCancel: () => {
+                      resizeRef.current = null;
+                    },
+                  }),
                   h('div', { className: 'summary-sub' }, '来源'),
                   item.sources.map((source, index) =>
                     h(
