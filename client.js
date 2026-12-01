@@ -5732,6 +5732,16 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       };
     }
 
+    /** Remove a model; the selection falls back to the first remaining one (or empty). */
+    function deleteModel(id) {
+      const state = readModelsState();
+      const items = state.items.filter((model) => model.id !== id);
+      if (items.length === state.items.length) return false;
+      const selectedId = items.some((model) => model.id === state.selectedId) ? state.selectedId : (items[0]?.id ?? '');
+      writeJson(MODELS_KEY, { version: 1, selectedId, items });
+      return true;
+    }
+
     /** One model's key: remembered copy first, then this tab's copy. */
     function modelKeyFor(id) {
       try {
@@ -9159,6 +9169,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const [promptDraft, setPromptDraft] = React.useState(() => readPromptTemplate());
       const [apiDraft, setApiDraft] = React.useState(() => ({ ...readApiConfig(), key: readApiKey() }));
       const [quoteLimitDraft, setQuoteLimitDraft] = React.useState(() => readSummaryQuoteLimit());
+      const [deleteArmed, setDeleteArmed] = React.useState(false);
       const fileRef = React.useRef(null);
       const scopedSession = currentSessionId(context);
 
@@ -9532,7 +9543,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             },
             readModelsState().items.length > 0
               ? readModelsState().items.map((model) => h('option', { key: model.id, value: model.id }, model.name))
-              : h('option', { value: '' }, '还没有模型'),
+              : h('option', { value: '' }, '还没有模型（点「新建模型」开始）'),
           ),
           h('input', {
             className: 'api-input',
@@ -9551,6 +9562,26 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               },
             },
             '新建模型',
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'mini',
+              title: '删除当前模型（再点一次确认）',
+              onClick: () => {
+                if (!deleteArmed) {
+                  setDeleteArmed(true);
+                  window.setTimeout(() => setDeleteArmed(false), 3000);
+                  return;
+                }
+                setDeleteArmed(false);
+                if (!deleteModel(readApiConfig().id)) return;
+                setApiDraft({ ...readApiConfig(), key: readApiKey() });
+                setReport({ ok: true, message: '已删除这个模型' });
+              },
+            },
+            deleteArmed ? '再点一次删除' : '删除',
           ),
         ),
         h(
@@ -9581,7 +9612,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           { className: 'row' },
           h('span', { className: 'k' }, 'Key'),
           h('input', { className: 'api-input', type: 'password', value: apiDraft.key, placeholder: 'sk-…', onChange: (event) => setApiDraft({ ...apiDraft, key: event.target.value }) }),
-          h('span', { className: 'hint' }, String(apiDraft.key ?? '').trim() === '' ? '未填写（生成时会提示）' : '已填写'),
+          h('span', { className: 'hint' }, String(apiDraft.key ?? '').trim() === '' ? '未填写（导入的备份不含 key，需要重填）' : '已填写'),
         ),
         h(
           'div',
