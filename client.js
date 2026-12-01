@@ -5588,21 +5588,13 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     const API_SETTINGS_KEY = 'dsh-pins/api';
     const API_SECRET_KEY = 'dsh-pins/api-key';
 
-    function readApiConfig() {
-      const raw = readJson(API_SETTINGS_KEY, null);
-      const config = backupObject(raw) ? raw : {};
-      return {
-        endpoint: backupString(config.endpoint, 400),
-        model: backupString(config.model, 120),
-        temperature: Math.max(0, Math.min(2, backupNumber(config.temperature, 0.3))),
-        maxTokens: Math.max(256, Math.min(131072, backupNumber(config.maxTokens, 8192))),
-        rememberKey: config.rememberKey === true,
-        format: guessApiFormat(config.format !== '' ? config.format : raw?.endpoint),
-        effort: backupString(config.effort, 400),
-      };
-    }
+    //#region models (multi-profile)
 
-    /** `openai` | `anthropic`; an unknown/blank value is guessed from the endpoint. */
+    const MODELS_KEY = 'dsh-pins/models';
+    const MODEL_SECRET_PREFIX = 'dsh-pins/model-key:';
+    const LEGACY_MODEL_ID = 'legacy';
+
+    /** `openai` | `anthropic`; an unknown or blank value is guessed from the endpoint. */
     function guessApiFormat(value) {
       const text = String(value ?? '').trim().toLowerCase();
       if (text === 'anthropic') return 'anthropic';
@@ -5610,37 +5602,154 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       return text.includes('anthropic') || text.endsWith('/messages') ? 'anthropic' : 'openai';
     }
 
-    function saveApiConfig(patch) {
-      const next = { ...readApiConfig(), ...(backupObject(patch) ? patch : {}) };
-      writeJson(API_SETTINGS_KEY, {
-        endpoint: backupString(next.endpoint, 400),
-        model: backupString(next.model, 120),
-        temperature: Math.max(0, Math.min(2, backupNumber(next.temperature, 0.3))),
-        maxTokens: Math.max(256, Math.min(131072, backupNumber(next.maxTokens, 8192))),
-        rememberKey: next.rememberKey === true,
-        format: guessApiFormat(next.format),
-        effort: backupString(next.effort, 400),
-      });
+    /** The old single-config shape, read only for migration. Never written again. */
+    function readLegacyApiConfig() {
+      const raw = readJson(API_SETTINGS_KEY, null);
+      const config = backupObject(raw) ? raw : {};
+      const endpoint = backupString(config.endpoint, 400);
+      const model = backupString(config.model, 120);
+      if (endpoint === '' && model === '') return null;
+      return {
+        id: LEGACY_MODEL_ID,
+        name: '默认模型',
+        endpoint,
+        model,
+        format: guessApiFormat(config.format !== '' ? config.format : endpoint),
+        maxTokens: Math.max(256, Math.min(131072, backupNumber(config.maxTokens, 8192))),
+        effort: backupString(config.effort, 400),
+        remember: config.rememberKey === true,
+      };
+    }
+
+    /** One model entry. Empty endpoint/model is allowed while editing; generation checks both. */
+    function normalizeModelProfile(value) {
+      if (!backupObject(value)) return null;
+      const model = backupString(value.model, 120);
+      return {
+        id: backupString(value.id, 80) || newId(),
+        name: backupString(value.name, 120) || model || '未命名模型',
+        endpoint: backupString(value.endpoint, 400),
+        format: guessApiFormat(value.format || ''),
+        model,
+        maxTokens: Math.max(256, Math.min(131072, backupNumber(value.maxTokens, 8192))),
+        effort: backupString(value.effort, 400),
+        remember: value.remember === true,
+      };
+    }
+
+    /**
+     * The model list, with the legacy single config migrated in when the list is empty.
+     *
+     * Migration is a read, not a write: the old keys are left untouched, so a downgrade still
+     * finds its configuration exactly as it was.
+     */
+    function readModelsState() {
+      const raw = readJson(MODELS_KEY, null);
+      const items = [];
+      if (backupObject(raw) && Array.isArray(raw.items)) {
+        for (const value of raw.items) {
+          const model = normalizeModelProfile(value);
+          if (model) items.push(model);
+        }
+      }
+      if (items.length === 0) {
+        const legacy = readLegacyApiConfig();
+        if (legacy) items.push(legacy);
+      }
+      const wanted = backupObject(raw) ? backupString(raw.selectedId, 80) : '';
+      const selectedId = items.some((model) => model.id === wanted) ? wanted : (items[0]?.id ?? '');
+      return { version: 1, selectedId, items };
+    }
+
+    /** The model a generation would use right now. */
+    function selectedModel() {
+      const state = readModelsState();
+      return state.items.find((model) => model.id === state.selectedId) ?? state.items[0] ?? null;
+    }
+
+    function selectModel(id) {
+      const state = readModelsState();
+      if (!state.items.some((model) => model.id === id)) return false;
+      writeJson(MODELS_KEY, { ...state, selectedId: id });
       return true;
     }
 
-    /** The key: this tab's session storage first, then the remembered copy. */
-    function readApiKey() {
+    /** Add an empty model and make it current; the user fills it in the settings page. */
+    function addModel() {
+      const state = readModelsState();
+      const model = normalizeModelProfile({ id: newId(), name: '新模型', maxTokens: 8192 });
+      writeJson(MODELS_KEY, { version: 1, selectedId: model.id, items: [...state.items, model] });
+      return model;
+    }
+
+    /** One model's key: remembered copy first, then this tab's copy. */
+    function modelKeyFor(id) {
       try {
-        return globalThis.localStorage?.getItem(API_SECRET_KEY) || globalThis.sessionStorage?.getItem(API_SECRET_KEY) || '';
+        return (
+          globalThis.localStorage?.getItem(MODEL_SECRET_PREFIX + id) ||
+          globalThis.sessionStorage?.getItem(MODEL_SECRET_PREFIX + id) ||
+          ''
+        );
       } catch {
         return '';
       }
     }
 
+    /** The settings-facing shape: the selected model plus the old `rememberKey` name. */
+    function readApiConfig() {
+      const model = selectedModel();
+      if (!model) return { endpoint: '', model: '', maxTokens: 8192, effort: '', rememberKey: false, format: 'openai' };
+      return { ...model, rememberKey: model.remember };
+    }
+
+    /** Save the selected model's fields (creating the list entry when it came from migration). */
+    function saveApiConfig(patch) {
+      const state = readModelsState();
+      const current = selectedModel();
+      const next = normalizeModelProfile({
+        ...(current ?? { id: newId(), name: '默认模型' }),
+        ...(backupObject(patch) ? patch : {}),
+        remember: patch?.rememberKey === true,
+      });
+      if (!next) return false;
+      const items = current
+        ? state.items.map((model) => (model.id === current.id ? next : model))
+        : [...state.items, next];
+      writeJson(MODELS_KEY, { version: 1, selectedId: next.id, items });
+      return true;
+    }
+
+    /** The selected model's key, with the legacy location tried for the migrated entry. */
+    function selectedApiKey() {
+      const model = selectedModel();
+      if (!model) return '';
+      const direct = modelKeyFor(model.id);
+      if (direct !== '') return direct;
+      if (model.id === LEGACY_MODEL_ID) {
+        try {
+          return globalThis.localStorage?.getItem(API_SECRET_KEY) || globalThis.sessionStorage?.getItem(API_SECRET_KEY) || '';
+        } catch {
+          return '';
+        }
+      }
+      return '';
+    }
+
+    function readApiKey() {
+      return selectedApiKey();
+    }
+
     /** Always kept for this tab; persisted only when the user asked to remember it. */
     function saveApiKey(value, remember) {
+      const model = selectedModel();
+      if (!model) return false;
       const key = typeof value === 'string' ? value.trim() : '';
       try {
-        if (key === '') globalThis.sessionStorage?.removeItem(API_SECRET_KEY);
-        else globalThis.sessionStorage?.setItem(API_SECRET_KEY, key);
-        if (remember && key !== '') globalThis.localStorage?.setItem(API_SECRET_KEY, key);
-        else globalThis.localStorage?.removeItem(API_SECRET_KEY);
+        const storageKey = MODEL_SECRET_PREFIX + model.id;
+        if (key === '') globalThis.sessionStorage?.removeItem(storageKey);
+        else globalThis.sessionStorage?.setItem(storageKey, key);
+        if (remember && key !== '') globalThis.localStorage?.setItem(storageKey, key);
+        else globalThis.localStorage?.removeItem(storageKey);
         return true;
       } catch (error) {
         console.error('[dsh-pins] 保存 API key 失败', error);
@@ -5648,11 +5757,14 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       }
     }
 
-    /** True when a request could run; the generation button falls back to copy mode when false. */
+    /** True when a request could run with the selected model. */
     function apiConfigured() {
-      const config = readApiConfig();
-      return config.endpoint !== '' && config.model !== '' && readApiKey() !== '';
+      const model = selectedModel();
+      return Boolean(model && model.endpoint !== '' && model.model !== '' && selectedApiKey() !== '');
     }
+
+    //#endregion
+
 
     /**
      * Extra request parameters, typed by hand because vendors disagree on the shape:
@@ -8214,6 +8326,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         return () => PINS_EVENTS.removeEventListener('summary-created', onCreated);
       }, []);
 
+      const [, setModelTick] = React.useState(0);
+      const modelsNow = readModelsState();
       const selecting = selectionActive();
       const hiddenSelected = mode === 'session' ? selectedPinEntries().filter((row) => row.sessionId !== sessionId).length : 0;
 
@@ -8441,6 +8555,21 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               'div',
               { className: 'tools selbar' },
               h('span', { className: 'selcount' }, `已选 ${selectedPinEntries().length}${hiddenSelected > 0 ? `（${hiddenSelected} 条不在当前视图）` : ''}`),
+              h(
+                'select',
+                {
+                  className: 'model-picker',
+                  value: modelsNow.selectedId,
+                  title: '这次生成用哪个模型（不改默认）',
+                  onChange: (event) => {
+                    selectModel(event.target.value);
+                    setModelTick((value) => value + 1);
+                  },
+                },
+                modelsNow.items.length > 0
+                  ? modelsNow.items.map((model) => h('option', { key: model.id, value: model.id }, model.name))
+                  : h('option', { value: '' }, '未配置模型'),
+              ),
               h('button', { type: 'button', className: 'tool', onClick: generateSummary }, '生成总结'),
               h('button', { type: 'button', className: 'tool', onClick: () => setSelectionActive(false) }, '取消'),
             )
@@ -9317,6 +9446,37 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           title: '总结 API',
           hint: '填了地址、模型和 key 就直接调用（OpenAI 兼容的 /chat/completions）；没填则「生成总结」改为复制提示词。key 默认只存在这个标签页，勾选「记住」才会写入本机浏览器（明文，仅建议在自己的电脑上使用）。',
         }),
+        h(
+          'div',
+          { className: 'row' },
+          h('span', { className: 'k' }, '模型'),
+          h(
+            'select',
+            {
+              className: 'api-input',
+              value: readModelsState().selectedId,
+              onChange: (event) => {
+                selectModel(event.target.value);
+                setApiDraft({ ...readApiConfig(), key: readApiKey() });
+              },
+            },
+            readModelsState().items.length > 0
+              ? readModelsState().items.map((model) => h('option', { key: model.id, value: model.id }, model.name))
+              : h('option', { value: '' }, '还没有模型'),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'mini',
+              onClick: () => {
+                addModel();
+                setApiDraft({ ...readApiConfig(), key: '' });
+              },
+            },
+            '新建模型',
+          ),
+        ),
         h(
           'div',
           { className: 'row' },
