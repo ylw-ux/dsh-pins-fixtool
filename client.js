@@ -2957,6 +2957,15 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
 .dsh-pins-settings .head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .dsh-pins-settings .settings-nav{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:6px;
   padding:6px 0;background:var(--dsw-alias-bg-base)}
+.dsh-pins-settings .settings-root{display:flex;flex-direction:column;gap:6px;width:100%}
+.dsh-pins-settings .settings-root-title{font-size:var(--dsw-font-xs-strong-13);color:var(--dsw-alias-label-primary)}
+.dsh-pins-settings .settings-entry{display:flex;flex-direction:column;gap:2px;align-items:flex-start;width:100%;
+  padding:8px 10px;cursor:pointer;text-align:left;
+  border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);
+  background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
+.dsh-pins-settings .settings-entry:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-pins-settings .settings-entry-desc{font-size:var(--dsw-font-xxs-strong-12);color:var(--dsw-alias-label-tertiary)}
+.dsh-pins-settings .settings-page[hidden]{display:none}
 .dsh-pins-settings .head .hint{flex:1 0 100%;margin:2px 0 0}
 .dsh-pins-settings .info{display:inline-flex;align-items:center;justify-content:center;
   width:18px;height:18px;padding:0;border:0;border-radius:var(--dsw-radius-xs);flex:none;
@@ -9172,6 +9181,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const [apiDraft, setApiDraft] = React.useState(() => ({ ...readApiConfig(), key: readApiKey() }));
       const [quoteLimitDraft, setQuoteLimitDraft] = React.useState(() => readSummaryQuoteLimit());
       const [deleteArmed, setDeleteArmed] = React.useState(false);
+      /** Root lists the five areas; a page shows one. Never persisted: reopening settings
+       *  must start at the list, not wherever the last visit ended. */
+      const [settingsView, setSettingsView] = React.useState('root');
       const fileRef = React.useRef(null);
       const scopedSession = currentSessionId(context);
 
@@ -9302,29 +9314,79 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         h(
           'div',
           { className: 'settings-nav' },
-          [
-            ['general', '通用'],
-            ['models', '模型'],
-            ['prompt', '提示词'],
-            ['backup', '备份'],
-            ['storage', '存储'],
-          ].map(([key, label]) =>
-            h(
-              'button',
-              {
-                key,
-                type: 'button',
-                className: 'mini',
-                onClick: () => {
-                  const section = document.querySelector(`[data-dsh-settings="${key}"]`);
-                  section?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          settingsView === 'root'
+            ? h(
+                'div',
+                { className: 'settings-root' },
+                h('div', { className: 'settings-root-title' }, '设置'),
+              h(
+                'button',
+                {
+                  key: 'general',
+                  type: 'button',
+                  className: 'settings-entry',
+                  onClick: () => setSettingsView('general'),
                 },
-              },
-              label,
-            ),
-          ),
+                h('b', null, '通用设置'),
+                h('span', { className: 'settings-entry-desc' }, '浮条模式、快捷键、悬停浮条'),
+              ),
+              h(
+                'button',
+                {
+                  key: 'models',
+                  type: 'button',
+                  className: 'settings-entry',
+                  onClick: () => setSettingsView('models'),
+                },
+                h('b', null, '模型管理'),
+                h('span', { className: 'settings-entry-desc' }, '备注、地址、格式、请求模型、Key、思考强度'),
+              ),
+              h(
+                'button',
+                {
+                  key: 'prompt',
+                  type: 'button',
+                  className: 'settings-entry',
+                  onClick: () => setSettingsView('prompt'),
+                },
+                h('b', null, '总结提示词'),
+                h('span', { className: 'settings-entry-desc' }, '可编辑的总结模板，随时可载入默认'),
+              ),
+              h(
+                'button',
+                {
+                  key: 'backup',
+                  type: 'button',
+                  className: 'settings-entry',
+                  onClick: () => setSettingsView('backup'),
+                },
+                h('b', null, '备份与恢复'),
+                h('span', { className: 'settings-entry-desc' }, '导出 JSON、导入、冲突处理'),
+              ),
+              h(
+                'button',
+                {
+                  key: 'storage',
+                  type: 'button',
+                  className: 'settings-entry',
+                  onClick: () => setSettingsView('storage'),
+                },
+                h('b', null, '已用存储'),
+                h('span', { className: 'settings-entry-desc' }, '本插件与本站的存储占用'),
+              ),
+              )
+            : h(
+                'button',
+                { type: 'button', className: 'mini', onClick: () => setSettingsView('root') },
+                '← 返回',
+              ),
         ),
-        h(SettingHead, {
+        report ? h('div', { className: report.ok ? 'hint' : 'warn', role: 'status' }, report.message) : null,
+
+        h(
+          'div',
+          { className: 'settings-page', hidden: settingsView !== 'general' },
+h(SettingHead, {
           title: '选区浮条',
           id: 'general',
           hint: hostHasBar
@@ -9390,169 +9452,11 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             hoverOn ? '已开启' : '已关闭',
           ),
         ),
-        h(SettingHead, {
-          title: '备份与恢复',
-          id: 'backup',
-          hint: 'JSON 备份用于换机器或清缓存后恢复（给机器看）；面板顶部的「导出」是 markdown 提纲（给人看）。导入只合并、不删除：重复的跳过，同一条 id 内容不同时默认保留本机。',
-        }),
-        h(
-          'div',
-          { className: 'row' },
-          h('span', { className: 'k' }, '导出'),
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'mini',
-              onClick: () => {
-                const outcome = exportBackupJson();
-                setReport({ ok: outcome.ok, message: outcome.message });
-              },
-            },
-            '全部',
-          ),
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'mini',
-              title: scopedSession
-                ? `只导出「${readSessionTitle(context, scopedSession) || '主栏当前对话'}」——右侧面板开着或关着都算`
-                : '主栏没有正在查看的对话，也没有打开的面板',
-              // Not disabled: a greyed button explains nothing. Clicking it says why it cannot
-              // act, which is the same rule the rest of this plugin follows.
-              onClick: () => {
-                if (!scopedSession) {
-                  setReport({ ok: false, message: '右侧栏没有打开的对话：先打开它再导出本会话，或改用「导出全部」' });
-                  return;
-                }
-                const outcome = exportBackupJson(scopedSession);
-                setReport({ ok: outcome.ok, message: outcome.message });
-              },
-            },
-            '本会话',
-          ),
         ),
         h(
           'div',
-          { className: 'row' },
-          h('span', { className: 'k' }, '导入'),
-          h(
-            'button',
-            { type: 'button', className: 'mini', onClick: () => fileRef.current?.click(), disabled: busy },
-            busy ? '读取中…' : '选择备份文件',
-          ),
-          h('input', {
-            ref: fileRef,
-            type: 'file',
-            accept: 'application/json,.json',
-            style: { display: 'none' },
-            onChange: onPickFile,
-          }),
-        ),
-        report ? h('div', { className: report.ok ? 'hint' : 'warn', role: 'status' }, report.message) : null,
-        pending
-          ? h(
-              'div',
-              { className: 'preview' },
-              h('div', { className: 'row' }, h('span', { className: 'k' }, '文件'), h('span', { className: 'v' }, pending.fileName)),
-              h(
-                'div',
-                { className: 'row' },
-                h('span', { className: 'k' }, '内容'),
-                h(
-                  'span',
-                  { className: 'v' },
-                  `${pending.stats.sessions} 个对话 · ${pending.stats.pins} 条片段`,
-                ),
-              ),
-              h(
-                'div',
-                { className: 'row' },
-                h('span', { className: 'k' }, '结果'),
-                h(
-                  'span',
-                  { className: 'v' },
-                  [
-                    `新增 ${pending.plan.add.length}`,
-                    `重复 ${pending.plan.duplicates}`,
-                    `冲突 ${pending.plan.conflicts.length}`,
-                    pending.stats.invalidRecords > 0 ? `无效 ${pending.stats.invalidRecords}` : '',
-                    pending.stats.truncatedText > 0 ? `超长截断 ${pending.stats.truncatedText}` : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · '),
-                ),
-              ),
-              conflicts.length > 0
-                ? h(
-                    'div',
-                    { className: 'conflicts' },
-                    h(
-                      'div',
-                      { className: 'row' },
-                      h('span', { className: 'k' }, '冲突'),
-                      h('button', { type: 'button', className: 'mini', onClick: openFullDiff }, '在新标签页查看完整对比'),
-                    ),
-                    h('p', { className: 'hint' }, '同一条 id 在本机与备份里内容不同。默认保留本机；勾选后覆盖。'),
-                    h(
-                      'label',
-                      { className: 'mini' },
-                      h('input', { type: 'checkbox', checked: allChosen, onChange: toggleAll }),
-                      ' 全选',
-                    ),
-                    conflicts.slice(0, 200).map((conflict) =>
-                      h(
-                        'label',
-                        { key: `${conflict.sessionId}:${conflict.local.id}`, className: 'conflict' },
-                        h('input', {
-                          type: 'checkbox',
-                          checked: overwrite.has(`${conflict.sessionId}\u0000${conflict.local.id}`),
-                          onChange: () => toggleConflict(conflict),
-                        }),
-                        h('span', { className: 'diff' }, conflict.diff.map((row) => row.field).join(' · ')),
-                        h(
-                          'span',
-                          { className: 'snippet' },
-                          `本机：${shortText(conflict.local.text)} ⟷ 备份：${shortText(conflict.incoming.text)}`,
-                        ),
-                      ),
-                    ),
-                    conflicts.length > 200
-                      ? h('p', { className: 'hint' }, `其余 ${conflicts.length - 200} 条按「保留本机」处理。`)
-                      : null,
-                  )
-                : null,
-              h(
-                'label',
-                { className: 'mini' },
-                h('input', { type: 'checkbox', checked: importPrefs, onChange: (event) => setImportPrefs(event.target.checked) }),
-                ' 同时导入偏好（会用备份里的设置覆盖当前界面设置，含浮条模式 / 快捷键 / 悬停浮条 / 面板高度）',
-              ),
-              h(
-                'div',
-                { className: 'row' },
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'mini',
-                    onClick: () => {
-                      setPending(null);
-                      setReport(null);
-                    },
-                  },
-                  '取消',
-                ),
-                h(
-                  'button',
-                  { type: 'button', className: 'mini', onClick: runImport, disabled: busy },
-                  `导入（新增 ${pending.plan.add.length} 条）`,
-                ),
-              ),
-            )
-          : null,
-        h(SettingHead, {
+          { className: 'settings-page', hidden: settingsView !== 'models' },
+h(SettingHead, {
           title: '总结 API',
           id: 'models',
           hint: '填了地址、模型和 key 就直接调用（OpenAI 兼容的 /chat/completions）；没填则「生成总结」改为复制提示词。key 默认只存在这个标签页，勾选「记住」才会写入本机浏览器（明文，仅建议在自己的电脑上使用）。',
@@ -9717,7 +9621,11 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           ),
           h('span', { className: 'hint' }, apiConfigured() ? '已配置：生成时直接调用' : '未配置：生成时复制提示词'),
         ),
-        h(SettingHead, {
+        ),
+        h(
+          'div',
+          { className: 'settings-page', hidden: settingsView !== 'prompt' },
+h(SettingHead, {
           title: '总结提示词',
           id: 'prompt',
           hint: '「复制提示词」模式用的模板。默认值随插件发布、永远可用；改坏了点「载入默认提示词」即可恢复。{{sources}} 决定片段插在哪里——删掉它时片段会追加在末尾，不会丢。',
@@ -9758,7 +9666,176 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             '载入默认提示词',
           ),
         ),
-        h(SettingHead, {
+        ),
+        h(
+          'div',
+          { className: 'settings-page', hidden: settingsView !== 'backup' },
+h(SettingHead, {
+          title: '备份与恢复',
+          id: 'backup',
+          hint: 'JSON 备份用于换机器或清缓存后恢复（给机器看）；面板顶部的「导出」是 markdown 提纲（给人看）。导入只合并、不删除：重复的跳过，同一条 id 内容不同时默认保留本机。',
+        }),
+        h(
+          'div',
+          { className: 'row' },
+          h('span', { className: 'k' }, '导出'),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'mini',
+              onClick: () => {
+                const outcome = exportBackupJson();
+                setReport({ ok: outcome.ok, message: outcome.message });
+              },
+            },
+            '全部',
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'mini',
+              title: scopedSession
+                ? `只导出「${readSessionTitle(context, scopedSession) || '主栏当前对话'}」——右侧面板开着或关着都算`
+                : '主栏没有正在查看的对话，也没有打开的面板',
+              // Not disabled: a greyed button explains nothing. Clicking it says why it cannot
+              // act, which is the same rule the rest of this plugin follows.
+              onClick: () => {
+                if (!scopedSession) {
+                  setReport({ ok: false, message: '右侧栏没有打开的对话：先打开它再导出本会话，或改用「导出全部」' });
+                  return;
+                }
+                const outcome = exportBackupJson(scopedSession);
+                setReport({ ok: outcome.ok, message: outcome.message });
+              },
+            },
+            '本会话',
+          ),
+        ),
+        h(
+          'div',
+          { className: 'row' },
+          h('span', { className: 'k' }, '导入'),
+          h(
+            'button',
+            { type: 'button', className: 'mini', onClick: () => fileRef.current?.click(), disabled: busy },
+            busy ? '读取中…' : '选择备份文件',
+          ),
+          h('input', {
+            ref: fileRef,
+            type: 'file',
+            accept: 'application/json,.json',
+            style: { display: 'none' },
+            onChange: onPickFile,
+          }),
+        ),
+        pending
+          ? h(
+              'div',
+              { className: 'preview' },
+              h('div', { className: 'row' }, h('span', { className: 'k' }, '文件'), h('span', { className: 'v' }, pending.fileName)),
+              h(
+                'div',
+                { className: 'row' },
+                h('span', { className: 'k' }, '内容'),
+                h(
+                  'span',
+                  { className: 'v' },
+                  `${pending.stats.sessions} 个对话 · ${pending.stats.pins} 条片段`,
+                ),
+              ),
+              h(
+                'div',
+                { className: 'row' },
+                h('span', { className: 'k' }, '结果'),
+                h(
+                  'span',
+                  { className: 'v' },
+                  [
+                    `新增 ${pending.plan.add.length}`,
+                    `重复 ${pending.plan.duplicates}`,
+                    `冲突 ${pending.plan.conflicts.length}`,
+                    pending.stats.invalidRecords > 0 ? `无效 ${pending.stats.invalidRecords}` : '',
+                    pending.stats.truncatedText > 0 ? `超长截断 ${pending.stats.truncatedText}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
+                ),
+              ),
+              conflicts.length > 0
+                ? h(
+                    'div',
+                    { className: 'conflicts' },
+                    h(
+                      'div',
+                      { className: 'row' },
+                      h('span', { className: 'k' }, '冲突'),
+                      h('button', { type: 'button', className: 'mini', onClick: openFullDiff }, '在新标签页查看完整对比'),
+                    ),
+                    h('p', { className: 'hint' }, '同一条 id 在本机与备份里内容不同。默认保留本机；勾选后覆盖。'),
+                    h(
+                      'label',
+                      { className: 'mini' },
+                      h('input', { type: 'checkbox', checked: allChosen, onChange: toggleAll }),
+                      ' 全选',
+                    ),
+                    conflicts.slice(0, 200).map((conflict) =>
+                      h(
+                        'label',
+                        { key: `${conflict.sessionId}:${conflict.local.id}`, className: 'conflict' },
+                        h('input', {
+                          type: 'checkbox',
+                          checked: overwrite.has(`${conflict.sessionId}\u0000${conflict.local.id}`),
+                          onChange: () => toggleConflict(conflict),
+                        }),
+                        h('span', { className: 'diff' }, conflict.diff.map((row) => row.field).join(' · ')),
+                        h(
+                          'span',
+                          { className: 'snippet' },
+                          `本机：${shortText(conflict.local.text)} ⟷ 备份：${shortText(conflict.incoming.text)}`,
+                        ),
+                      ),
+                    ),
+                    conflicts.length > 200
+                      ? h('p', { className: 'hint' }, `其余 ${conflicts.length - 200} 条按「保留本机」处理。`)
+                      : null,
+                  )
+                : null,
+              h(
+                'label',
+                { className: 'mini' },
+                h('input', { type: 'checkbox', checked: importPrefs, onChange: (event) => setImportPrefs(event.target.checked) }),
+                ' 同时导入偏好（会用备份里的设置覆盖当前界面设置，含浮条模式 / 快捷键 / 悬停浮条 / 面板高度）',
+              ),
+              h(
+                'div',
+                { className: 'row' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'mini',
+                    onClick: () => {
+                      setPending(null);
+                      setReport(null);
+                    },
+                  },
+                  '取消',
+                ),
+                h(
+                  'button',
+                  { type: 'button', className: 'mini', onClick: runImport, disabled: busy },
+                  `导入（新增 ${pending.plan.add.length} 条）`,
+                ),
+              ),
+            )
+          : null,
+        ),
+        h(
+          'div',
+          { className: 'settings-page', hidden: settingsView !== 'storage' },
+h(SettingHead, {
           title: '已用存储',
           id: 'storage',
           hint: `片段存在这个站点的浏览器存储里，不上传、不同步；清除「Cookie 及其他网站数据」会一并清掉，换端口或域名访问也看不到同一份。百分比按字符数 ÷ 约 ${(STORAGE_CHARS_LIMIT / 10000).toFixed(0)} 万估算（不同浏览器的上限不同，所以标「约」）。${
@@ -9814,6 +9891,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             )
           : null,
         h('div', { className: 'row' }, h('button', { type: 'button', className: 'mini', onClick: refresh }, '重新统计')),
+        ),
       );
     }
 
