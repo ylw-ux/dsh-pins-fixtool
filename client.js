@@ -5901,6 +5901,14 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       return model?.id ?? '';
     }
 
+    /** True when the model with this id has endpoint + request model + key. */
+    function modelReady(id) {
+      const model = readModelsState().items.find((item) => item.id === id) ?? null;
+      if (!model) return false;
+      const key = modelKeyFor(model.id) || (model.id === LEGACY_MODEL_ID ? legacyApiKey() : '');
+      return model.endpoint !== '' && model.model !== '' && key !== '';
+    }
+
     /** True when a request could run with the selected model. */
     function apiConfigured() {
       const model = selectedModel();
@@ -7691,15 +7699,17 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 type: 'button',
                 className: 'mini',
                 onClick: () => {
-                  const sources = item.sources.map((source) => ({ sessionTitle: source.sessionTitle, turn: source.turn, text: source.excerpt }));
-                  const prompt = buildSummaryPrompt(readPromptTemplate(), sources);
+                  // Prompt sources carry text only; the record keeps the original sources
+                  // (with sessionId/pinId), or the saved summary would lose its whole graph.
+                  const promptSources = item.sources.map((source) => ({ sessionTitle: source.sessionTitle, turn: source.turn, text: source.excerpt }));
+                  const prompt = buildSummaryPrompt(readPromptTemplate(), promptSources);
                   // With a model configured this is a real API call, so ask first — it costs
                   // tokens. Without one it falls back to the copy-paste flow.
                   if (anyModelConfigured()) {
-                    setConfirmRegen({ sources, prompt, itemId: item.id });
+                    setConfirmRegen({ sources: item.sources, prompt, itemId: item.id });
                     return;
                   }
-                  openSummaryModal({ kind: 'paste', prompt, sources, editing: item });
+                  openSummaryModal({ kind: 'paste', prompt, sources: item.sources, editing: item });
                 },
               }, '重新生成'),
               h('button', {
@@ -8919,7 +8929,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           sources.map((source) => ({ sessionTitle: source.sessionTitle, turn: source.turn, text: source.text })),
         );
         setSelectionActive(false);
-        if (apiConfigured()) {
+        if (modelReady(runModelId || modelsNow.selectedId)) {
           // No forced navigation later: this switch is the "生成中的临时条目" the user asked
           // for, and the task card lives in that list with its own cancel button.
           switchMode('summaries');
