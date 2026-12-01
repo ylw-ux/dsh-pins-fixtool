@@ -9381,7 +9381,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 '← 返回',
               ),
         ),
-        report ? h('div', { className: report.ok ? 'hint' : 'warn', role: 'status' }, report.message) : null,
+        report && report.scope === settingsView
+          ? h('div', { className: report.ok ? 'hint' : 'warn', role: 'status' }, report.message)
+          : null,
 
         h(
           'div',
@@ -9512,7 +9514,7 @@ h(SettingHead, {
                 setDeleteArmed(false);
                 if (!deleteModel(readApiConfig().id)) return;
                 setApiDraft({ ...readApiConfig(), key: readApiKey() });
-                setReport({ ok: true, message: '已删除这个模型' });
+                setReport({ scope: 'models', ok: true, message: '已删除这个模型' });
               },
             },
             deleteArmed ? '再点一次删除' : '删除',
@@ -9614,7 +9616,7 @@ h(SettingHead, {
                 // was just cleared.
                 setApiDraft({ ...readApiConfig(), key: readApiKey() });
                 saveSummaryQuoteLimit(quoteLimitDraft);
-                setReport({ ok, message: ok ? (apiConfigured() ? 'API 设置已保存' : '已保存，但还没配全（地址 / 模型 / key 都要有）') : '保存失败：存储写不进去' });
+                setReport({ scope: 'models', ok, message: ok ? (apiConfigured() ? 'API 设置已保存' : '已保存，但还没配全（地址 / 模型 / key 都要有）') : '保存失败：存储写不进去' });
               },
             },
             '保存 API 设置',
@@ -9647,7 +9649,7 @@ h(SettingHead, {
               className: 'mini',
               onClick: () => {
                 const ok = savePromptTemplate(promptDraft);
-                setReport({ ok, message: ok ? '提示词已保存' : '保存失败：存储写不进去' });
+                setReport({ scope: 'prompt', ok, message: ok ? '提示词已保存' : '保存失败：存储写不进去' });
               },
             },
             '保存',
@@ -9660,7 +9662,7 @@ h(SettingHead, {
               onClick: () => {
                 setPromptDraft(DEFAULT_SUMMARY_PROMPT);
                 savePromptTemplate('');
-                setReport({ ok: true, message: '已载入默认提示词（下次打开也用它）' });
+                setReport({ scope: 'prompt', ok: true, message: '已载入默认提示词（下次打开也用它）' });
               },
             },
             '载入默认提示词',
@@ -9686,7 +9688,7 @@ h(SettingHead, {
               className: 'mini',
               onClick: () => {
                 const outcome = exportBackupJson();
-                setReport({ ok: outcome.ok, message: outcome.message });
+                setReport({ scope: 'backup', ok: outcome.ok, message: outcome.message });
               },
             },
             '全部',
@@ -9703,11 +9705,11 @@ h(SettingHead, {
               // act, which is the same rule the rest of this plugin follows.
               onClick: () => {
                 if (!scopedSession) {
-                  setReport({ ok: false, message: '右侧栏没有打开的对话：先打开它再导出本会话，或改用「导出全部」' });
+                  setReport({ scope: 'backup', ok: false, message: '右侧栏没有打开的对话：先打开它再导出本会话，或改用「导出全部」' });
                   return;
                 }
                 const outcome = exportBackupJson(scopedSession);
-                setReport({ ok: outcome.ok, message: outcome.message });
+                setReport({ scope: 'backup', ok: outcome.ok, message: outcome.message });
               },
             },
             '本会话',
