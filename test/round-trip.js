@@ -38,6 +38,7 @@ const FUNCTIONS = [
   'backupPin',
   'backupSession',
   'parseBackup',
+  'newId',
   'contentSignatureOf',
   'slotKeyOf',
   'textKeyOf',

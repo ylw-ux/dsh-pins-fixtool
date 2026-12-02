@@ -5142,8 +5142,14 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const models = { version: 1, selectedId: '', items: [] };
       if (backupObject(data.models) && Array.isArray(data.models.items)) {
         for (const value of data.models.items) {
-          const model = normalizeModelProfile({ ...(backupObject(value) ? value : {}), remember: false });
-          if (model && models.items.length < 50) models.items.push(model);
+          // A non-object entry, or one with neither an endpoint nor a model name, is not a
+          // profile: normalizing `{}` would invent「未命名模型」and put it in the dropdown.
+          if (!backupObject(value)) continue;
+          const model = normalizeModelProfile({ ...value, remember: false });
+          if (!model) continue;
+          if (model.endpoint === '' && model.model === '') continue;
+          if (models.items.length >= 50) break;
+          models.items.push(model);
         }
         models.selectedId = models.items.some((model) => model.id === data.models.selectedId)
           ? data.models.selectedId
@@ -5262,6 +5268,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      */
     function planImport(backup, local) {
       const plan = { add: [], mergeTags: new Map(), conflicts: [], duplicates: 0 };
+      // Records the file itself repeats, or that arrive without an id. They cannot be written, so
+      // counting them apart keeps 「新增 N」 equal to what actually lands in storage.
+      let invalid = 0;
       const byId = new Map();
       const bySlot = new Map();
       const byText = new Map();
@@ -5275,8 +5284,20 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           if (text !== '' && !byText.has(text)) byText.set(text, { sessionId, pin });
         }
       }
+      // One id may appear only once per file: a hand-edited or concatenated file can repeat a
+      // record, and adding both would leave two pins with the same id in the same session.
+      const seenPinIds = new Set();
       for (const [sessionId, entry] of Object.entries(backup?.data?.sessions ?? {})) {
         for (const pin of Array.isArray(entry?.pins) ? entry.pins : []) {
+          if (typeof pin?.id !== 'string' || pin.id === '') {
+            invalid += 1;
+            continue;
+          }
+          if (seenPinIds.has(pin.id)) {
+            invalid += 1;
+            continue;
+          }
+          seenPinIds.add(pin.id);
           const same = byId.get(pin.id);
           if (same) {
             if (contentSignatureOf(same.pin) === contentSignatureOf(pin)) {
@@ -5311,7 +5332,13 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const summaryAdd = [];
       let summaryDuplicates = 0;
       let summaryConflicts = 0;
+      const seenSummaryIds = new Set();
       for (const summary of Array.isArray(backup?.data?.summaries) ? backup.data.summaries : []) {
+        if (!summary?.id || seenSummaryIds.has(summary.id)) {
+          invalid += 1;
+          continue;
+        }
+        seenSummaryIds.add(summary.id);
         const same = summaryById.get(summary.id);
         if (!same) {
           summaryAdd.push(summary);
@@ -5331,8 +5358,17 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       // stored per id: keeping the file's id could silently attach a key this machine already
       // holds for a different model, and two profiles sharing an id make the selection ambiguous.
       const modelIdMap = new Map();
+      const seenModelIds = new Set();
       for (const model of Array.isArray(backup?.data?.models?.items) ? backup.data.models.items : []) {
-        if (!model?.id) continue;
+        if (!model?.id) {
+          invalid += 1;
+          continue;
+        }
+        if (seenModelIds.has(model.id)) {
+          invalid += 1;
+          continue;
+        }
+        seenModelIds.add(model.id);
         if (modelById.has(model.id)) {
           modelDuplicates += 1;
           continue;
@@ -5372,6 +5408,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         modelAdd,
         modelDuplicates,
         modelSelected,
+        invalid,
         preferences: backup?.preferences ?? null,
       };
     }
@@ -5421,8 +5458,15 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           if (!overwrite.has(`${conflict.sessionId}\u0000${conflict.local.id}`)) continue;
           const entry = sessions[String(conflict.sessionId)];
           if (!entry) continue;
-          entry.pins = entry.pins.map((pin) => (pin.id === conflict.local.id ? compactPin(conflict.incoming) : pin));
-          counts.overwritten += 1;
+          let replaced = false;
+          entry.pins = entry.pins.map((pin) => {
+            if (pin.id !== conflict.local.id) return pin;
+            replaced = true;
+            return compactPin(conflict.incoming);
+          });
+          // Only a pin that was found and rewritten counts: the report must not claim an overwrite
+          // that never touched anything (the local record may have moved since the plan was made).
+          if (replaced) counts.overwritten += 1;
         }
         for (const merge of plan.mergeTags ?? []) {
           const pin = sessions[String(merge.sessionId)]?.pins?.find((each) => each.id === merge.id);
@@ -9961,13 +10005,22 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const runImport = () => {
         if (!pending) return;
         setBusy(true);
-        const result = applyImport(pending.plan, { overwrite, preferences: importPrefs });
+        // The plan was computed when the file was picked; the local store may have moved since
+        // (a pin was filed meanwhile, or another tab imported the same file). Decide again
+        // against what is stored right now — the overwrite choices below still apply by key.
+        const local = readJson(STATE_KEY, null);
+        const plan = planImport(pending.backup, {
+          sessions: backupObject(local) ? local.sessions ?? {} : {},
+          summaries: summaryStore.items(),
+          models: readModelsState().items,
+        });
+        const result = applyImport(plan, { overwrite, preferences: importPrefs });
         setBusy(false);
         if (!result.ok) {
           setReport({ scope: 'backup', ok: false, message: result.message });
           return;
         }
-        const summary = `新增 ${result.added} 条 · 覆盖 ${result.overwritten} 条 · 标签并集 ${result.tagsMerged} 条 · 跳过重复 ${pending.plan.duplicates} 条`;
+        const summary = `新增 ${result.added} 条 · 覆盖 ${result.overwritten} 条 · 标签并集 ${result.tagsMerged} 条 · 跳过重复 ${plan.duplicates} 条`;
         setReport({ scope: 'backup', ok: true, message: `导入完成：${summary}` });
         const saved = downloadJson(importReportFileName(new Date()), {
           format: 'dsh-pins-import-report',
@@ -9976,19 +10029,19 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           source: pending.fileName,
           // The denominator: without it, "added 5" cannot be read against the file's size.
           file: { sessions: pending.stats.sessions, pins: pending.stats.pins },
-          summaries: { added: pending.plan.summaryAdd.length, duplicates: pending.plan.summaryDuplicates, conflicts: pending.plan.summaryConflicts },
-          models: { added: pending.plan.modelAdd.length, duplicates: pending.plan.modelDuplicates },
+          summaries: { added: plan.summaryAdd.length, duplicates: plan.summaryDuplicates, conflicts: plan.summaryConflicts },
+          models: { added: plan.modelAdd.length, duplicates: plan.modelDuplicates },
           stats: {
             added: result.added,
             overwritten: result.overwritten,
             tagsMerged: result.tagsMerged,
-            duplicates: pending.plan.duplicates,
-            conflictsKept: conflicts.length - result.overwritten,
-            invalidRecords: pending.stats.invalidRecords,
+            duplicates: plan.duplicates,
+            conflictsKept: plan.conflicts.length - result.overwritten,
+            invalidRecords: pending.stats.invalidRecords + plan.invalid,
             truncatedText: pending.stats.truncatedText,
           },
           preferencesImported: importPrefs,
-          conflicts: conflicts.map((conflict) => ({
+          conflicts: plan.conflicts.map((conflict) => ({
             sessionId: conflict.sessionId,
             id: conflict.local.id,
             fields: conflict.diff.map((row) => row.field),
@@ -10507,7 +10560,9 @@ h(SettingHead, {
                     `新增 ${pending.plan.add.length}`,
                     `重复 ${pending.plan.duplicates}`,
                     `冲突 ${pending.plan.conflicts.length}`,
-                    pending.stats.invalidRecords > 0 ? `无效 ${pending.stats.invalidRecords}` : '',
+                    pending.stats.invalidRecords + pending.plan.invalid > 0
+                      ? `无效 ${pending.stats.invalidRecords + pending.plan.invalid}`
+                      : '',
                     pending.stats.truncatedText > 0 ? `超长截断 ${pending.stats.truncatedText}` : '',
                   ]
                     .filter(Boolean)
