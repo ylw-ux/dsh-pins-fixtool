@@ -51,6 +51,11 @@ let barMode = 'both';
 let pinHoverOn = true;
 let shortcutOn = false;
 const readPanelManagerHeight = () => 200;
+// buildBackup also snapshots the prompt template and the quote limit. The probe keeps the
+// default prompt so the file stores the "default" marker ('') rather than 40k characters.
+const DEFAULT_SUMMARY_PROMPT = '默认模板 {{sources}}';
+const readPromptTemplate = () => DEFAULT_SUMMARY_PROMPT;
+const readSummaryQuoteLimit = () => 3000;
 `;
 
 const api = sandbox(
@@ -89,6 +94,7 @@ const suite = createSuite('导出范围：全部 / 单个会话 / 拿不到会�
   suite.check('全部：sort 归一化', all.data.sort === 'context-desc');
   suite.check('全部：总结全带上', all.data.summaries.length === 3 && all.data.summaries[0].id === 'sum1');
   suite.check('全部：模型配置带上', all.data.models.items.length === 1 && all.data.models.selectedId === 'm1');
+  suite.check('全部：偏好带上引用上限，默认提示词只存空标记', all.preferences.summaryQuoteLimit === 3000 && all.preferences.summaryPrompt === '', JSON.stringify(all.preferences));
 }
 
 {

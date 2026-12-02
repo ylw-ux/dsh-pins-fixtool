@@ -5052,6 +5052,10 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           hover: pinHoverOn,
           shortcut: shortcutOn,
           tagmgrHeight: readPanelManagerHeight(),
+          // An empty prompt means "the shipped default": restoring it clears a local edit instead
+          // of pinning today's default text into the file forever.
+          summaryPrompt: readPromptTemplate() === DEFAULT_SUMMARY_PROMPT ? '' : readPromptTemplate(),
+          summaryQuoteLimit: readSummaryQuoteLimit(),
         },
       };
       if (scoped) {
@@ -5180,6 +5184,15 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 hover: typeof preferences.hover === 'boolean' ? preferences.hover : null,
                 shortcut: typeof preferences.shortcut === 'boolean' ? preferences.shortcut : null,
                 tagmgrHeight: backupNumber(preferences.tagmgrHeight, null),
+                // Absent when the file predates these fields: omitting them (rather than writing
+                // null) keeps an old file's parse output exactly the shape older versions expect.
+                // For the prompt, '' means "the shipped default".
+                ...(typeof preferences.summaryPrompt === 'string'
+                  ? { summaryPrompt: backupString(preferences.summaryPrompt, 20000) }
+                  : {}),
+                ...(backupNumber(preferences.summaryQuoteLimit, null) !== null
+                  ? { summaryQuoteLimit: backupNumber(preferences.summaryQuoteLimit, null) }
+                  : {}),
               }
             : null,
         },
@@ -5271,6 +5284,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       // Records the file itself repeats, or that arrive without an id. They cannot be written, so
       // counting them apart keeps 「新增 N」 equal to what actually lands in storage.
       let invalid = 0;
+      // Carried only when the file names a sort this version understands: an old backup that
+      // predates the field must not reset the local view to the default.
+      const sort = typeof backup?.data?.sort === 'string' && SORT_MODES.includes(backup.data.sort) ? backup.data.sort : '';
       const byId = new Map();
       const bySlot = new Map();
       const byText = new Map();
@@ -5409,6 +5425,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         modelDuplicates,
         modelSelected,
         invalid,
+        sort,
         preferences: backup?.preferences ?? null,
       };
     }
@@ -5502,7 +5519,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           if (known === null || number > known) nextOrder[key] = number;
         }
 
-        storage.setItem(STATE_KEY, JSON.stringify({ ...current, sessions, order }));
+        const nextState = { ...current, sessions, order };
+        if (plan.sort) nextState.sort = plan.sort;
+        storage.setItem(STATE_KEY, JSON.stringify(nextState));
         storage.setItem(EXTRA_TAGS_KEY, JSON.stringify(nextExtras));
         storage.setItem(STABLE_ORDER_KEY, JSON.stringify(nextOrder));
         // Summaries are appended, never replaced: an import may add assets but must not drop
@@ -5525,6 +5544,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           if (typeof prefs.hover === 'boolean') storage.setItem(PIN_HOVER_KEY, JSON.stringify(prefs.hover));
           if (typeof prefs.shortcut === 'boolean') storage.setItem(SHORTCUT_KEY, JSON.stringify(prefs.shortcut));
           if (Number.isFinite(prefs.tagmgrHeight)) storage.setItem(PANEL_HEIGHT_KEY, JSON.stringify(prefs.tagmgrHeight));
+          if (typeof prefs.summaryPrompt === 'string') savePromptTemplate(prefs.summaryPrompt);
+          if (Number.isFinite(prefs.summaryQuoteLimit)) saveSummaryQuoteLimit(prefs.summaryQuoteLimit);
         }
 
         store.reload();
@@ -10020,7 +10041,16 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           setReport({ scope: 'backup', ok: false, message: result.message });
           return;
         }
-        const summary = `新增 ${result.added} 条 · 覆盖 ${result.overwritten} 条 · 标签并集 ${result.tagsMerged} 条 · 跳过重复 ${plan.duplicates} 条`;
+        const summary = [
+          `新增 ${result.added} 条`,
+          `覆盖 ${result.overwritten} 条`,
+          `标签并集 ${result.tagsMerged} 条`,
+          `跳过重复 ${plan.duplicates} 条`,
+          plan.summaryAdd.length > 0 ? `总结 ${plan.summaryAdd.length} 条` : '',
+          plan.modelAdd.length > 0 ? `模型 ${plan.modelAdd.length} 个` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ');
         setReport({ scope: 'backup', ok: true, message: `导入完成：${summary}` });
         const saved = downloadJson(importReportFileName(new Date()), {
           format: 'dsh-pins-import-report',
@@ -10560,6 +10590,8 @@ h(SettingHead, {
                     `新增 ${pending.plan.add.length}`,
                     `重复 ${pending.plan.duplicates}`,
                     `冲突 ${pending.plan.conflicts.length}`,
+                    pending.plan.summaryAdd.length > 0 ? `总结 ${pending.plan.summaryAdd.length}` : '',
+                    pending.plan.modelAdd.length > 0 ? `模型 ${pending.plan.modelAdd.length}` : '',
                     pending.stats.invalidRecords + pending.plan.invalid > 0
                       ? `无效 ${pending.stats.invalidRecords + pending.plan.invalid}`
                       : '',
@@ -10632,7 +10664,7 @@ h(SettingHead, {
                 h(
                   'button',
                   { type: 'button', className: 'mini', onClick: runImport, disabled: busy },
-                  `导入（新增 ${pending.plan.add.length} 条）`,
+                  `导入（片段 ${pending.plan.add.length} · 总结 ${pending.plan.summaryAdd.length} · 模型 ${pending.plan.modelAdd.length}）`,
                 ),
               ),
             )
