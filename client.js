@@ -5321,11 +5321,21 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const modelById = new Map(localModels.map((model) => [model.id, model]));
       const modelAdd = [];
       let modelDuplicates = 0;
+      // Every imported profile gets a fresh id, even when the file's id is unused here. Keys are
+      // stored per id: keeping the file's id could silently attach a key this machine already
+      // holds for a different model, and two profiles sharing an id make the selection ambiguous.
+      const modelIdMap = new Map();
       for (const model of Array.isArray(backup?.data?.models?.items) ? backup.data.models.items : []) {
         if (!model?.id) continue;
-        if (modelById.has(model.id)) modelDuplicates += 1;
-        else modelAdd.push(model);
+        if (modelById.has(model.id)) {
+          modelDuplicates += 1;
+          continue;
+        }
+        const fresh = { ...model, id: newId() };
+        modelIdMap.set(model.id, fresh.id);
+        modelAdd.push(fresh);
       }
+      const modelSelected = modelIdMap.get(backupString(backup?.data?.models?.selectedId, 80)) ?? '';
 
       const extraTags = [];
       for (const tag of backup?.data?.extraTags ?? []) {
@@ -5355,6 +5365,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         summaryConflicts,
         modelAdd,
         modelDuplicates,
+        modelSelected,
         preferences: backup?.preferences ?? null,
       };
     }
@@ -5449,9 +5460,12 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         const summaryItems = [...(plan.summaryAdd ?? []), ...summaryStore.items()];
         storage.setItem(SUMMARIES_KEY, JSON.stringify({ version: SUMMARIES_VERSION, items: summaryItems }));
         const modelState = readModelsState();
+        // Keep this machine's selection. Only a machine with no models at all adopts the file's,
+        // mapped to the fresh id assigned in planImport.
+        const selectedModelId = modelState.selectedId || plan.modelSelected || '';
         storage.setItem(
           MODELS_KEY,
-          JSON.stringify({ version: 1, selectedId: modelState.selectedId, items: [...(plan.modelAdd ?? []), ...modelState.items] }),
+          JSON.stringify({ version: 1, selectedId: selectedModelId, items: [...(plan.modelAdd ?? []), ...modelState.items] }),
         );
 
         const prefs = importPreferences ? plan.preferences : null;
@@ -5769,7 +5783,10 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           if (model) items.push(model);
         }
       }
-      if (items.length === 0) {
+      // Migrate only when this machine has no models state at all. An empty `items` is not
+      // the same thing: deleting the last model leaves an empty list, and falling back to the
+      // legacy keys (which are never cleaned up) would resurrect the profile just deleted.
+      if (raw === null) {
         const legacy = readLegacyApiConfig();
         if (legacy) items.push(legacy);
       }
@@ -5787,16 +5804,15 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     function selectModel(id) {
       const state = readModelsState();
       if (!state.items.some((model) => model.id === id)) return false;
-      writeJson(MODELS_KEY, { ...state, selectedId: id });
-      return true;
+      return writeJson(MODELS_KEY, { ...state, selectedId: id });
     }
 
     /** Add an empty model and make it current; the user fills it in the settings page. */
     function addModel() {
       const state = readModelsState();
       const model = normalizeModelProfile({ id: newId(), name: `新模型 ${state.items.length + 1}`, maxTokens: 8192 });
-      writeJson(MODELS_KEY, { version: 1, selectedId: model.id, items: [...state.items, model] });
-      return model;
+      const saved = writeJson(MODELS_KEY, { version: 1, selectedId: model.id, items: [...state.items, model] });
+      return saved ? model : null;
     }
 
     /** Models as they go into a backup: no key, and no `remember` claim a new machine cannot honour. */
@@ -5823,7 +5839,22 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const items = state.items.filter((model) => model.id !== id);
       if (items.length === state.items.length) return false;
       const selectedId = items.some((model) => model.id === state.selectedId) ? state.selectedId : (items[0]?.id ?? '');
-      writeJson(MODELS_KEY, { version: 1, selectedId, items });
+      if (!writeJson(MODELS_KEY, { version: 1, selectedId, items })) return false;
+      // The key is stored under the model id, not inside the profile: deleting the profile would
+      // otherwise leave a credential behind that nothing on screen can reach or clear.
+      try {
+        globalThis.localStorage?.removeItem(MODEL_SECRET_PREFIX + id);
+        globalThis.sessionStorage?.removeItem(MODEL_SECRET_PREFIX + id);
+        if (id === LEGACY_MODEL_ID) {
+          // The migrated profile also reads the pre-1.2 single-key location. After migration the
+          // models list exists, so nothing will read that copy again — a credential kept for a
+          // model that no longer exists anywhere.
+          globalThis.localStorage?.removeItem(API_SECRET_KEY);
+          globalThis.sessionStorage?.removeItem(API_SECRET_KEY);
+        }
+      } catch {
+        /* a storage that refuses to delete cannot hold the key either */
+      }
       return true;
     }
 
@@ -5869,8 +5900,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const items = current
         ? state.items.map((model) => (model.id === current.id ? next : model))
         : [...state.items, next];
-      writeJson(MODELS_KEY, { version: 1, selectedId: next.id, items });
-      return true;
+      return writeJson(MODELS_KEY, { version: 1, selectedId: next.id, items });
     }
 
     /** The selected model's key, with the legacy location tried for the migrated entry. */
@@ -10097,7 +10127,9 @@ h(SettingHead, {
               className: 'api-input',
               value: readModelsState().selectedId,
               onChange: (event) => {
-                selectModel(event.target.value);
+                if (!selectModel(event.target.value)) {
+                  setReport({ scope: 'models', ok: false, message: '切换模型没成功：这个浏览器不让写存储' });
+                }
                 setApiDraft({ ...readApiConfig(), key: readApiKey() });
               },
             },
@@ -10117,7 +10149,10 @@ h(SettingHead, {
               type: 'button',
               className: 'mini',
               onClick: () => {
-                addModel();
+                if (!addModel()) {
+                  setReport({ scope: 'models', ok: false, message: '新建模型失败：这个浏览器不让写存储' });
+                  return;
+                }
                 setApiDraft({ ...readApiConfig(), key: '' });
               },
             },
@@ -10136,7 +10171,10 @@ h(SettingHead, {
                   return;
                 }
                 setDeleteArmed(false);
-                if (!deleteModel(readApiConfig().id)) return;
+                if (!deleteModel(readApiConfig().id)) {
+                  setReport({ scope: 'models', ok: false, message: '删除失败：模型不在列表里，或者存储写不进去' });
+                  return;
+                }
                 setApiDraft({ ...readApiConfig(), key: readApiKey() });
                 setReport({ scope: 'models', ok: true, message: '已删除这个模型' });
               },
@@ -10234,13 +10272,27 @@ h(SettingHead, {
               type: 'button',
               className: 'mini',
               onClick: () => {
-                saveApiConfig({ endpoint: apiDraft.endpoint, model: apiDraft.model, temperature: apiDraft.temperature, maxTokens: apiDraft.maxTokens, rememberKey: apiDraft.rememberKey, format: apiDraft.format, effort: apiDraft.effort, name: apiDraft.name });
-                const ok = saveApiKey(apiDraft.key, apiDraft.rememberKey);
+                const configOk = saveApiConfig({ endpoint: apiDraft.endpoint, model: apiDraft.model, temperature: apiDraft.temperature, maxTokens: apiDraft.maxTokens, rememberKey: apiDraft.rememberKey, format: apiDraft.format, effort: apiDraft.effort, name: apiDraft.name });
+                const keyOk = saveApiKey(apiDraft.key, apiDraft.rememberKey);
                 // Reflect what storage actually holds: the field must not keep a value that
                 // was just cleared.
                 setApiDraft({ ...readApiConfig(), key: readApiKey() });
                 saveSummaryQuoteLimit(quoteLimitDraft);
-                setReport({ scope: 'models', ok, message: ok ? (apiConfigured() ? 'API 设置已保存' : '已保存，但还没配全（地址 / 模型 / key 都要有）') : '保存失败：存储写不进去' });
+                // Two separate writes. A single "保存失败" when only the key was refused would
+                // hide that the endpoint did land — and the reverse case would be reported as
+                // success while the key is gone.
+                const ok = configOk && keyOk;
+                setReport({
+                  scope: 'models',
+                  ok,
+                  message: !configOk
+                    ? '模型设置没保存：存储写不进去'
+                    : !keyOk
+                      ? '模型设置已保存，但 key 没写进去：存储可能已满'
+                      : apiConfigured()
+                        ? 'API 设置已保存'
+                        : '已保存，但还没配全（地址 / 请求模型 / key 都要有）',
+                });
               },
             },
             '保存 API 设置',
