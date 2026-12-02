@@ -7189,12 +7189,20 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         return null;
       }
       const modelState = readModelsState();
-      const model =
-        modelState.items.find((item) => item.id === modelId) ??
-        modelState.items.find((item) => item.id === modelState.selectedId) ??
-        null;
+      // An explicitly requested model that no longer exists must not fall back to the default:
+      // a retry would then run on a different model than the one that failed, and the summary
+      // would record the wrong one as its origin.
+      const asked = typeof modelId === 'string' ? modelId : '';
+      const model = asked !== ''
+        ? modelState.items.find((item) => item.id === asked) ?? null
+        : modelState.items.find((item) => item.id === modelState.selectedId) ?? null;
       if (!model) {
-        announce('还没有配置模型：去设置 › 模型管理里加一个', 'error');
+        announce(
+          asked !== ''
+            ? '这条总结原本用的模型已经被删掉了：先去设置里重新配一个，或者从片段重新生成'
+            : '还没有配置模型：去设置 › 模型管理里加一个',
+          'error',
+        );
         return null;
       }
       const modelKey = modelKeyFor(model.id) || (model.id === LEGACY_MODEL_ID ? legacyApiKey() : '');
@@ -7213,6 +7221,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         startedAt: Date.now(),
         sources,
         prompt,
+        // Kept on the task so a retry can rerun the exact same model and, for a regenerate,
+        // replace the same record instead of appending a second summary.
+        modelId: model.id,
         replaceId: replaceId ?? null,
         text: '',
         lastNotify: 0,
@@ -7282,9 +7293,13 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 
     function retrySummaryTask(id) {
       const task = summaryTaskState.items.find((item) => item.id === id);
-      if (!task) return;
-      dismissSummaryTask(id);
-      startSummaryTask(task.sources, task.prompt);
+      if (!task) return null;
+      // Start the replacement first: when it cannot even begin (model deleted, prompt over
+      // budget, another task running), the failed task must stay on screen with its reason and
+      // its retry button — dismissing first is how that card vanished for good.
+      const started = startSummaryTask(task.sources, task.prompt, task.modelId, task.replaceId);
+      if (started) dismissSummaryTask(id);
+      return started;
     }
 
     /** Inline spans for one line of Markdown; React text nodes escape everything else. */
