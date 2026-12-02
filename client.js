@@ -7395,7 +7395,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         const timer = window.setInterval(() => setNow(Date.now()), 1000);
         return () => window.clearInterval(timer);
       }, [tasks]);
-      if (items.length === 0) {
+      if (items.length === 0 && tasks.length === 0) {
         return h(
           'div',
           { className: 'empty' },
@@ -7793,26 +7793,41 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 
       if (current.kind === 'stream') {
         const task = summaryTaskState.items.find((item) => item.id === current.taskId);
+        // A failed task stays in the list (status 'error') so its reason and a retry stay
+        // reachable; only a collected one disappears. "生成中…" must not outlive the request,
+        // or the user waits for a reply that already failed and will never arrive.
+        const running = task?.status === 'running';
         return h(
           'div',
           { className: 'summary-backdrop', onMouseDown: backdrop },
           h(
             'div',
-            { className: 'summary-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': '生成中' },
+            { className: 'summary-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': running ? '生成中' : '生成总结' },
             h(
               'div',
               { className: 'summary-head' },
-              h('b', { className: 'summary-title' }, task ? '生成中…' : '生成已结束'),
-              h('button', { type: 'button', className: 'mini', onClick: close, title: '关闭（任务继续在前台列表里）' }, '✕'),
+              h('b', { className: 'summary-title' }, running ? '生成中…' : task ? '生成失败' : '生成已结束'),
+              h('button', { type: 'button', className: 'mini', onClick: close, title: running ? '关闭（任务继续在前台列表里）' : '关闭（Esc）' }, '✕'),
             ),
-            h('div', { className: 'summary-sub' }, task ? '模型正在返回内容，可以随时取消' : '结果已保存为草稿'),
-            h('div', { className: 'summary-body md-body' }, task?.text ? task.text : '正在等待模型返回…'),
+            h(
+              'div',
+              { className: 'summary-sub' },
+              running ? '模型正在返回内容，可以随时取消' : task ? String(task.error || '未知错误') : '结果已保存为草稿',
+            ),
+            h('div', { className: 'summary-body md-body' }, task?.text ? task.text : running ? '正在等待模型返回…' : ''),
             h(
               'div',
               { className: 'summary-actions' },
-              task
+              running
                 ? h('button', { type: 'button', className: 'mini danger', onClick: () => { cancelSummaryTask(current.taskId); close(); } }, '取消生成')
-                : h('button', { type: 'button', className: 'mini', onClick: close }, '关闭'),
+                : task
+                  ? h(
+                      React.Fragment,
+                      null,
+                      h('button', { type: 'button', className: 'mini', onClick: () => { retrySummaryTask(current.taskId); close(); } }, '重试'),
+                      h('button', { type: 'button', className: 'mini', onClick: close }, '关闭'),
+                    )
+                  : h('button', { type: 'button', className: 'mini', onClick: close }, '关闭'),
             ),
           ),
         );
