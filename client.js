@@ -7429,7 +7429,19 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const [items, setItems] = React.useState(() => summaryStore.items());
       React.useEffect(() => summaryStore.subscribe(() => setItems(summaryStore.items())), []);
       const [tasks, setTasks] = React.useState(() => summaryTaskState.items);
-      React.useEffect(() => subscribeSummaryTasks(() => setTasks(summaryTaskState.items)), []);
+      // Streaming notifies ~16 times a second with the same array: repainting on every chunk is
+      // waste. But "same array" is also why React would drop a running → error flip (the task
+      // object is mutated in place), leaving the card saying "生成中" while the timer below kept
+      // ticking. Track identity + status instead: repaint exactly when a card changes, and let the
+      // seconds-timer effect clean itself up once nothing is running.
+      const tasksSignature = React.useRef(tasks.map((task) => `${task.id}:${task.status}`).join('|'));
+      React.useEffect(() => subscribeSummaryTasks(() => {
+        const next = summaryTaskState.items;
+        const signature = next.map((task) => `${task.id}:${task.status}`).join('|');
+        if (signature === tasksSignature.current) return;
+        tasksSignature.current = signature;
+        setTasks([...next]);
+      }), []);
       const [now, setNow] = React.useState(() => Date.now());
       React.useEffect(() => {
         if (!tasks.some((task) => task.status === 'running')) return undefined;
