@@ -4978,6 +4978,10 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       // `undefined` means "everything"; `null` means "the caller could not resolve a Session",
       // and exporting everything in that case would answer the wrong question silently.
       if (scopeId === null) return null;
+      // A scoped export answers "give me this conversation", so it must not carry the machine's
+      // global assets (models, tag vocabulary, message order, preferences) or another
+      // conversation's summaries: that is how a "this conversation" file leaked the rest.
+      const scoped = scopeId !== undefined;
       const raw = readJson(STATE_KEY, null);
       const data = raw && typeof raw === 'object' ? raw : {};
       const source = backupObject(data.sessions) ? data.sessions : {};
@@ -4996,7 +5000,21 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         const name = normalizeTag(tag);
         return name === '' ? [] : [name];
       });
-      return {
+      // Keep the summaries this conversation took part in, with only this conversation's sources:
+      // a summary that quotes two sessions is useful on both sides, but the other side's text
+      // must not travel with this file.
+      const summaries = scoped
+        ? summaryStore
+            .items()
+            .map((item) => ({
+              ...item,
+              sources: (Array.isArray(item.sources) ? item.sources : []).filter(
+                (source) => String(source?.sessionId ?? '') === String(scopeId),
+              ),
+            }))
+            .filter((item) => item.sources.length > 0)
+        : summaryStore.items();
+      const file = {
         format: BACKUP_FORMAT,
         version: BACKUP_VERSION,
         host: `${PKG}@${PLUGIN_VERSION}`,
@@ -5008,7 +5026,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           order: order.filter((id) => Object.hasOwn(sessions, id)),
           sort: normalizeSort(data.sort),
           extraTags: extraTags.slice(0, BACKUP_MAX_EXTRA_TAGS),
-          summaries: summaryStore.items(),
+          summaries,
           models: exportableModels(),
           msgOrder: (() => {
             const saved = readJson(STABLE_ORDER_KEY, null);
@@ -5030,6 +5048,13 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           tagmgrHeight: readPanelManagerHeight(),
         },
       };
+      if (scoped) {
+        delete file.data.extraTags;
+        delete file.data.models;
+        delete file.data.msgOrder;
+        delete file.preferences;
+      }
+      return file;
     }
 
     /**
@@ -5560,7 +5585,11 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         }
         let pins = 0;
         for (const entry of Object.values(backup.data.sessions)) pins += entry.pins.length;
-        if (pins === 0) return { ok: false, message: scopeId ? '这个对话里没有可导出的片段' : '没有可导出的片段' };
+        // Summaries count too: a conversation whose pins were deleted can still own a summary.
+        const summaries = backup.data.summaries?.length ?? 0;
+        if (pins === 0 && summaries === 0) {
+          return { ok: false, message: scopeId ? '这个对话里没有可导出的片段或总结' : '没有可导出的片段' };
+        }
         const text = formatBackupFile(backup);
         const name = backupFileName(new Date());
         // Say which scope produced the file: two exports a minute apart are otherwise
@@ -10282,7 +10311,7 @@ h(SettingHead, {
               type: 'button',
               className: 'mini',
               title: scopedSession
-                ? `只导出「${readSessionTitle(context, scopedSession) || '主栏当前对话'}」——右侧面板开着或关着都算`
+                ? `只导出「${readSessionTitle(context, scopedSession) || '主栏当前对话'}」的片段与相关总结——右侧面板开着或关着都算`
                 : '主栏没有正在查看的对话，也没有打开的面板',
               // Not disabled: a greyed button explains nothing. Clicking it says why it cannot
               // act, which is the same rule the rest of this plugin follows.

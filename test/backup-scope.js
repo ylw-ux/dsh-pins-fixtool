@@ -34,8 +34,19 @@ const readJson = (key, fallback) => {
   return fallback;
 };
 const store = { extraTags: () => ['待整理'], getMode: () => 'session' };
-const summaryStore = { items: () => [] };
-const exportableModels = () => ({ version: 1, selectedId: '', items: [] });
+// 非空 stub：导出范围只有在"有东西可带"的时候才测得出问题。stub 成空，等于断言
+// "单会话不夹带总结"永远为真——这正是本轮要修的三处假绿之一。
+const SUMMARY_FIXTURE = [
+  { id: 'sum1', title: '会话一的总结', body: '第一条的总结', sources: [{ sessionId: 's1', sessionTitle: '会话一', pinId: 'p1', text: '第一条' }] },
+  { id: 'sum2', title: '会话二的总结', body: '第二条的总结', sources: [{ sessionId: 's2', sessionTitle: '会话二', pinId: 'p2', text: '第二条' }] },
+  // 跨会话：应被裁成只剩本会话的来源，而不是整条丢掉。
+  { id: 'sum3', title: '跨会话的总结', body: '两边都有', sources: [
+    { sessionId: 's1', sessionTitle: '会话一', pinId: 'p1', text: '第一条' },
+    { sessionId: 's2', sessionTitle: '会话二', pinId: 'p2', text: '第二条' },
+  ] },
+];
+const summaryStore = { items: () => SUMMARY_FIXTURE };
+const exportableModels = () => ({ version: 1, selectedId: 'm1', items: [{ id: 'm1', name: '主模型', endpoint: 'https://api.example.com/v1', format: 'openai', model: 'demo', maxTokens: 0, effort: '' }] });
 let barMode = 'both';
 let pinHoverOn = true;
 let shortcutOn = false;
@@ -76,6 +87,8 @@ const suite = createSuite('导出范围：全部 / 单个会话 / 拿不到会�
   suite.check('全部：偏好快照正确', all.preferences.barMode === 'both' && all.preferences.shortcut === false && all.preferences.tagmgrHeight === 200);
   suite.check('全部：独立标签与 msgOrder 带上', all.data.extraTags.join(',') === '待整理' && all.data.msgOrder['1:1'] === 3);
   suite.check('全部：sort 归一化', all.data.sort === 'context-desc');
+  suite.check('全部：总结全带上', all.data.summaries.length === 3 && all.data.summaries[0].id === 'sum1');
+  suite.check('全部：模型配置带上', all.data.models.items.length === 1 && all.data.models.selectedId === 'm1');
 }
 
 {
@@ -83,6 +96,20 @@ const suite = createSuite('导出范围：全部 / 单个会话 / 拿不到会�
   suite.check('单会话：只含那一个', Object.keys(one.data.sessions).join(',') === 's1');
   suite.check('单会话：order 收敛到它', one.data.order.join(',') === 's1');
   suite.check('单会话：片段内容完整', one.data.sessions.s1.pins[0].anchor.rawQuote === '第一条');
+  // 单会话导出的核心承诺：文件里不该有另一个会话的任何痕迹。
+  const ids = one.data.summaries.map((item) => item.id);
+  suite.check('单会话：总结只留与本会话相关的', ids.join(',') === 'sum1,sum3', ids.join(','));
+  suite.check(
+    '单会话：跨会话总结被裁到只剩本会话来源',
+    one.data.summaries.every((item) => item.sources.every((source) => source.sessionId === 's1')),
+    JSON.stringify(one.data.summaries.map((item) => item.sources.map((source) => source.sessionId))),
+  );
+  suite.check('单会话：文件里搜不到另一个会话', JSON.stringify(one).includes('"s2"') === false, JSON.stringify(one).slice(0, 240));
+  suite.check(
+    '单会话：不带全局模型 / 标签表 / 消息顺序 / 偏好',
+    !('models' in one.data) && !('extraTags' in one.data) && !('msgOrder' in one.data) && !('preferences' in one),
+    Object.keys(one.data).join(','),
+  );
 }
 
 {
