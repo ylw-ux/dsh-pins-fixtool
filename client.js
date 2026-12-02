@@ -9106,15 +9106,20 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           readPromptTemplate(),
           sources.map((source) => ({ sessionTitle: source.sessionTitle, turn: source.turn, text: source.text })),
         );
-        setSelectionActive(false);
         if (modelReady(runModelId || modelsNow.selectedId)) {
-          // No forced navigation later: this switch is the "生成中的临时条目" the user asked
-          // for, and the task card lives in that list with its own cancel button.
-          switchMode('summaries');
+          // Start before clearing anything: when the request cannot even be dispatched (model
+          // deleted, prompt over budget, another task already running), the ticks must survive —
+          // clearing them first is how one failed click costs the user the whole selection.
           const task = startSummaryTask(sources, prompt, runModelId || modelsNow.selectedId);
-          if (task) openSummaryModal({ kind: 'stream', taskId: task.id });
+          if (!task) return;
+          // Switching views clears the selection by design (ticks only exist in 「全部」), so the
+          // switch happens only once the task is safely running. The task card lives in that list
+          // with its own cancel button.
+          switchMode('summaries');
+          openSummaryModal({ kind: 'stream', taskId: task.id });
           return;
         }
+        setSelectionActive(false);
         copyText(prompt, `已复制提示词（${sources.length} 条片段）`);
         openSummaryModal({ kind: 'paste', prompt, sources });
       };
