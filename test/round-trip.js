@@ -103,8 +103,16 @@ function makeFile(pins, extra = {}) {
   suite.check('合法文件通过解析', result.ok === true, JSON.stringify(result).slice(0, 200));
   const pin = result.ok ? result.backup.data.sessions.s1.pins[0] : null;
   suite.check('id / text / tags / pinnedAt 保真', pin && pin.id === 'a' && pin.text === '正文 a' && pin.tags.join(',') === '重要,待读' && pin.pinnedAt === 1763800000000);
-  const anchorOk = pin && Object.keys(pin.anchor).every((key) => key in makePin('a').anchor);
-  suite.check('锚点白名单字段全部保留', anchorOk === true, pin ? Object.keys(pin.anchor).join(',') : '');
+  // 正向：解析结果的每个键都在白名单里（没有多余字段）。
+  // 反向：参考 anchor 里每个有值的字段都必须读回来且值不变——只查"没有多余字段"会漏掉
+  // "丢字段"，而丢字段正是备份往返最该防的一种坏。
+  const refAnchor = makePin('a').anchor;
+  const extraKeys = pin ? Object.keys(pin.anchor).filter((key) => !(key in refAnchor)) : ['(解析失败)'];
+  // 空字符串字段允许被省略：`lang: ''` 与"没有 lang"在读端是同一件事。
+  const missing = pin ? Object.keys(refAnchor).filter((key) => refAnchor[key] !== '' && !(key in pin.anchor)) : ['(解析失败)'];
+  const changed = pin ? Object.keys(refAnchor).filter((key) => key in pin.anchor && pin.anchor[key] !== refAnchor[key]) : [];
+  suite.check('锚点白名单字段一个不丢', missing.length === 0 && changed.length === 0, `丢：${missing.join(',') || '无'} 变：${changed.join(',') || '无'}`);
+  suite.check('锚点里没有白名单之外的多余字段', extraKeys.length === 0, extraKeys.join(','));
   suite.check('锚点数值与布尔字段类型正确', pin && pin.anchor.turn === 3 && pin.anchor.rawOffset === 133 && pin.anchor.partial === true && pin.anchor.truncated === true);
   suite.check('data.extraTags / msgOrder / order 保留', result.ok && result.backup.data.extraTags.join(',') === '待整理,重要' && result.backup.data.msgOrder['3:flow-a'] === 7 && result.backup.data.order.join(',') === 's1');
   suite.check('偏好保留', result.ok && result.backup.preferences.tagmgrHeight === 220 && result.backup.preferences.shortcut === false);

@@ -4982,7 +4982,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const data = raw && typeof raw === 'object' ? raw : {};
       const source = backupObject(data.sessions) ? data.sessions : {};
       const truncated = { text: 0, invalid: 0 };
-      const sessions = {};
+      // No prototype: a session named `__proto__` must become an ordinary own key here, and a
+      // session named `constructor` must not be able to answer for itself from the prototype chain.
+      const sessions = Object.create(null);
       for (const [id, entry] of Object.entries(source)) {
         if (scopeId !== undefined && scopeId !== null && String(id) !== String(scopeId)) continue;
         if (Object.keys(sessions).length >= BACKUP_MAX_SESSIONS) break;
@@ -5003,7 +5005,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           sessions,
           // `order` and `sort` are state, not preference: without them a restored 「全部」 view
           // would re-sort itself and an exported outline would look different after a restore.
-          order: order.filter((id) => id in sessions),
+          order: order.filter((id) => Object.hasOwn(sessions, id)),
           sort: normalizeSort(data.sort),
           extraTags: extraTags.slice(0, BACKUP_MAX_EXTRA_TAGS),
           summaries: summaryStore.items(),
@@ -5057,12 +5059,22 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 
       const data = backupObject(raw.data) ? raw.data : {};
       const truncated = { text: 0, invalid: 0 };
-      const sessions = {};
+      const sessions = Object.create(null);
       let pins = 0;
       const source = backupObject(data.sessions) ? data.sessions : {};
       for (const [sessionId, entry] of Object.entries(source)) {
         if (pins >= BACKUP_MAX_PINS) break;
         if (Object.keys(sessions).length >= BACKUP_MAX_SESSIONS) break;
+        // `__proto__` on a normal object is an accessor, not a key: assigning a session to it
+        // silently changes the prototype and the session disappears, while its pins are still
+        // counted — the report then says "added 1" for a passage that was never stored.
+        // `constructor`/`prototype` are worse: every object already answers them. Such sessions
+        // are refused and counted, never stored.
+        const name = String(sessionId);
+        if (name === '__proto__' || name === 'constructor' || name === 'prototype') {
+          truncated.invalid += 1;
+          continue;
+        }
         const session = backupSession(entry, truncated);
         if (!session) continue;
         // Trim the session to what is left of the global ceiling rather than dropping it whole.
@@ -5117,7 +5129,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           exportedAt: backupString(raw.exportedAt, 64),
           data: {
             sessions,
-            order: (Array.isArray(data.order) ? data.order : []).filter((id) => typeof id === 'string' && id in sessions),
+            order: (Array.isArray(data.order) ? data.order : []).filter((id) => typeof id === 'string' && Object.hasOwn(sessions, id)),
             sort: normalizeSort(data.sort),
             extraTags,
             msgOrder,
@@ -5350,11 +5362,11 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 
       try {
         const current = normalizeData(readJson(STATE_KEY, null));
-        const sessions = { ...current.sessions };
+        const sessions = Object.assign(Object.create(null), current.sessions);
         const counts = { added: 0, overwritten: 0, tagsMerged: 0 };
         const entryFor = (sessionId) => {
           const key = String(sessionId);
-          if (!sessions[key]) sessions[key] = { pins: [], firstAt: Date.now(), updatedAt: Date.now() };
+          if (!Object.hasOwn(sessions, key)) sessions[key] = { pins: [], firstAt: Date.now(), updatedAt: Date.now() };
           if (!Array.isArray(sessions[key].pins)) sessions[key].pins = [];
           return sessions[key];
         };

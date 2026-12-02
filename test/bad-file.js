@@ -23,6 +23,12 @@ const api = sandbox(
     'backupPin',
     'backupSession',
     'parseBackup',
+    'contentSignatureOf',
+    'slotKeyOf',
+    'textKeyOf',
+    'diffPins',
+    'queueTagUnion',
+    'planImport',
   ],
   {
     constants: [
@@ -43,6 +49,7 @@ const api = sandbox(
       'ANCHOR_FIELDS',
       'BACKUP_ANCHOR_NUMBERS',
       'BACKUP_ANCHOR_FLAGS',
+      'CONTENT_FIELDS',
       'SORT_MODES',
       'BAR_MODES',
     ],
@@ -78,33 +85,35 @@ rejected('版本不是数字 → version', JSON.stringify(file({ version: 'abc' 
   rejected('超过 20 MB → too-big（未解析）', big, 'too-big');
 }
 
-// 2. 原型污染：白名单必须挡住
+// 2. 原型键：会话名是 __proto__ / constructor / prototype 时不能丢片段，也不能写全局原型
 {
-  const text = JSON.stringify({
-    format: api.BACKUP_FORMAT,
-    version: 1,
-    data: {
-      sessions: {
-        s1: {
-          pins: [
-            {
-              id: 'p1',
-              text: 't',
-              tags: ['a'],
-              __proto__: { polluted: 'yes' },
-              anchor: { flowKey: 'f1', quote: 'q', __proto__: { polluted: 'yes' } },
-            },
-          ],
-        },
-      },
-    },
-  });
+  // 这里必须拼字符串：对象字面量里的 __proto__ 是"设置原型"的语法而不是键，JSON.stringify
+  // 会把它整个丢掉——用字面量写出来的载荷里根本没有 "__proto__"，断言就恒真了。
+  const pinOf = (flowKey) => ({ id: `p-${flowKey}`, text: 't', anchor: { flowKey, quote: 'q' } });
+  const sessionOf = (flowKey) => ({ pins: [pinOf(flowKey)], polluted: 'yes' });
+  const text =
+    `{"format":"${api.BACKUP_FORMAT}","version":1,"data":{"sessions":{` +
+    `"__proto__":${JSON.stringify(sessionOf('f-proto'))},` +
+    `"constructor":${JSON.stringify(sessionOf('f-ctor'))},` +
+    `"prototype":${JSON.stringify(sessionOf('f-proto2'))},` +
+    `"s1":${JSON.stringify(sessionOf('f-ok'))}}}}`;
   const result = api.parseBackup(text);
-  const pin = result.ok ? result.backup.data.sessions.s1.pins[0] : null;
-  suite.check('__proto__ 不进入解析结果', Boolean(pin) && !Object.prototype.hasOwnProperty.call(pin, '__proto__'));
-  suite.check('全局原型未被污染', {}.polluted === undefined, JSON.stringify({}.polluted));
-  const anchorKeys = pin ? Object.keys(pin.anchor) : [];
-  suite.check('锚点里只有白名单字段', anchorKeys.every((key) => api.ANCHOR_FIELDS.includes(key)), anchorKeys.join(','));
+  const sessions = result.ok ? result.backup.data.sessions : {};
+  const keys = Object.keys(sessions);
+  suite.check(
+    '原型键的会话整体被拒，合法会话照常解析',
+    result.ok && keys.join(',') === 's1' && sessions.s1.pins.length === 1,
+    JSON.stringify({ ok: result.ok, keys, ...(result.ok ? result.stats : { reason: result.reason }) }),
+  );
+  suite.check('每个被拒的原型键各计一次无效', result.ok && result.stats.invalidRecords === 3, JSON.stringify(result.ok ? result.stats : result.reason));
+  suite.check('被拒的原型键不冒充已导入（pins 只数合法那条）', result.ok && result.stats.pins === 1, JSON.stringify(result.ok ? result.stats : ''));
+  suite.check('全局原型未被污染', {}.polluted === undefined && Object.prototype.pins === undefined);
+  const plan = api.planImport(result.backup, { sessions: {} });
+  suite.check(
+    '判重只看到合法片段（不会「报新增 1 条却没落盘」）',
+    plan.add.length === 1 && plan.add[0].pin.id === 'p-f-ok',
+    JSON.stringify(plan.add.map((row) => row.pin.id)),
+  );
 }
 
 // 3. 单条非法：跳过并计数，不中断整个文件
