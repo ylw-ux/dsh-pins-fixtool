@@ -7,6 +7,8 @@
 const fs = require('fs');
 const path = require('path');
 
+const { maskNonCode } = require('./mask');
+
 const CLIENT = path.join(__dirname, '..', 'client.js');
 
 function readClient() {
@@ -18,11 +20,12 @@ function functionSource(source, name) {
   const marker = `function ${name}(`;
   const start = source.indexOf(marker);
   if (start < 0) throw new Error(`找不到函数 ${name}`);
-  const open = source.indexOf('{', start);
+  const masked = maskNonCode(source);
+  const open = masked.indexOf('{', start);
   let depth = 0;
   for (let i = open; i < source.length; i += 1) {
-    if (source[i] === '{') depth += 1;
-    else if (source[i] === '}') {
+    if (masked[i] === '{') depth += 1;
+    else if (masked[i] === '}') {
       depth -= 1;
       if (depth === 0) return source.slice(start, i + 1);
     }
@@ -35,9 +38,10 @@ function constantSource(source, name) {
   const marker = `const ${name} = `;
   const start = source.indexOf(marker);
   if (start < 0) throw new Error(`找不到常量 ${name}`);
+  const masked = maskNonCode(source);
   let depth = 0;
   for (let i = start + marker.length; i < source.length; i += 1) {
-    const ch = source[i];
+    const ch = masked[i];
     if (ch === '[' || ch === '{' || ch === '(') depth += 1;
     else if (ch === ']' || ch === '}' || ch === ')') depth -= 1;
     else if (ch === ';' && depth === 0) return source.slice(start, i + 1);

@@ -5796,7 +5796,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         // A key is never JSON. A value that parses like one means something else wrote here
         // (an import, a migration, a hand edit); showing it in a password field would tell
         // the user "the key is filled" when it is not.
-        if (/^[\[{]/.test(value.trim())) {
+        const head = value.trim().charCodeAt(0);
+        // 123 = '{', 91 = '[' — compared as codes so no brace literal can confuse tooling.
+        if (head === 123 || head === 91) {
           console.warn('[dsh-pins] 存储里的 API key 看起来是 JSON，已忽略', { modelId: id });
           return '';
         }

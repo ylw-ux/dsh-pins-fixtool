@@ -6,7 +6,8 @@
 const { sandbox, createSuite } = require('./lib');
 
 const api = sandbox(
-  ['anchorQuote', 'normalizeSummarySource', 'normalizeSummary', 'normalizeSummariesState', 'summarySourceBlock', 'buildSummaryPrompt', 'suggestSummaryTitle', 'normalizeTag', 'normalizeSort', 'backupObject', 'backupNumber', 'backupString', 'backupTags', 'backupAnchor', 'backupPin', 'backupSession', 'parseBackup', 'contentSignatureOf', 'slotKeyOf', 'textKeyOf', 'diffPins', 'queueTagUnion', 'planImport'],
+  ['anchorQuote', 'normalizeSummarySource', 'normalizeSummary', 'normalizeSummariesState',
+  'summaryLastActivity', 'summarySourceBlock', 'buildSummaryPrompt', 'suggestSummaryTitle', 'normalizeTag', 'normalizeSort', 'backupObject', 'backupNumber', 'backupString', 'backupTags', 'backupAnchor', 'backupPin', 'backupSession', 'parseBackup', 'contentSignatureOf', 'slotKeyOf', 'textKeyOf', 'diffPins', 'queueTagUnion', 'planImport'],
   {
     constants: [
       'BACKUP_FORMAT', 'BACKUP_VERSION', 'BACKUP_MAX_BYTES', 'BACKUP_MAX_PINS', 'BACKUP_MAX_SESSIONS',
@@ -14,6 +15,7 @@ const api = sandbox(
       'ANCHOR_FIELDS', 'CONTENT_FIELDS', 'BACKUP_ANCHOR_NUMBERS', 'BACKUP_ANCHOR_FLAGS', 'SORT_MODES', 'BAR_MODES',
       'SUMMARIES_VERSION', 'DEFAULT_SUMMARY_PROMPT', 'MAX_SUMMARIES', 'MAX_SUMMARY_BODY',
       'MAX_SUMMARY_TITLE', 'MAX_SUMMARY_EXCERPT', 'MAX_SUMMARY_SOURCES',
+      'SUMMARY_DRAFT_TTL_MS',
     ],
   },
 );
@@ -89,6 +91,22 @@ suite.check('超长标题加省略号', api.suggestSummaryTitle('这是一个非
   suite.check('同 id 同正文：判重复、不新增', sameLocal.summaryAdd.length === 0 && sameLocal.summaryDuplicates === 1);
   const changed = api.planImport(parsed.backup, { sessions: {}, summaries: [summary({ body: '被人改过' })] });
   suite.check('同 id 内容不同：保留本机、计为冲突', changed.summaryAdd.length === 0 && changed.summaryConflicts === 1);
+}
+
+// 6. 草稿 24 小时 TTL
+{
+  const now = Date.now();
+  const make = (id, draft, ageMs) => ({ id, body: 'x', draft, createdAt: now - ageMs, sources: [] });
+  const state = api.normalizeSummariesState({
+    items: [
+      make('fresh', true, 60 * 60 * 1000),
+      make('expired', true, 25 * 60 * 60 * 1000),
+      make('saved-old', false, 25 * 60 * 60 * 1000),
+    ],
+  });
+  suite.check('24h 内的草稿保留', state.items.some((item) => item.id === 'fresh'));
+  suite.check('超过 24h 的草稿被清理', !state.items.some((item) => item.id === 'expired'));
+  suite.check('正式总结不受草稿 TTL 影响', state.items.some((item) => item.id === 'saved-old'));
 }
 
 suite.end();
