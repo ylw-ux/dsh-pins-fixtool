@@ -7853,26 +7853,40 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 onClick: () => {
                   // Prompt sources carry text only; the record keeps the original sources
                   // (with sessionId/pinId), or the saved summary would lose its whole graph.
-                  const promptSources = item.sources.map((source) => ({ sessionTitle: source.sessionTitle, turn: source.turn, text: source.excerpt }));
+                  // Prefer the passage as it is stored now: `excerpt` is a 200-char snapshot taken
+                  // when the summary was made, so regenerating from it would quietly summarize a
+                  // prefix of the passage instead of the passage.
+                  let excerptOnly = 0;
+                  const promptSources = item.sources.map((source) => {
+                    const stored = store.get(source.sessionId, source.pinId);
+                    const text = typeof stored?.text === 'string' && stored.text !== '' ? stored.text : '';
+                    if (text === '') excerptOnly += 1;
+                    return { sessionTitle: source.sessionTitle, turn: source.turn, text: text !== '' ? text : source.excerpt };
+                  });
                   const prompt = buildSummaryPrompt(readPromptTemplate(), promptSources);
                   // With a model configured this is a real API call, so ask first — it costs
                   // tokens. Without one it falls back to the copy-paste flow.
                   const resolved = resolveRegenerateModel(item);
+                  const note = [
+                    resolved.reason,
+                    excerptOnly > 0 ? `有 ${excerptOnly} 条来源已删除，只能用摘录` : '',
+                  ].filter(Boolean).join('；');
                   if (resolved.modelId !== '') {
                     setConfirmRegen({
                       sources: item.sources,
                       prompt,
                       itemId: item.id,
                       modelId: resolved.modelId,
-                      note: resolved.reason,
+                      note,
                     });
                     return;
                   }
                   if (anyModelConfigured()) {
-                    announce(resolved.reason, 'error');
+                    announce(note, 'error');
                     return;
                   }
                   openSummaryModal({ kind: 'paste', prompt, sources: item.sources, editing: item });
+                  if (excerptOnly > 0) announce(`有 ${excerptOnly} 条来源已删除，只能用摘录`);
                 },
               }, '重新生成'),
               h('button', {
