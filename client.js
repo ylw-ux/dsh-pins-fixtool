@@ -3880,10 +3880,15 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           if (!current) return;
 
           if (action.type === 'copy') {
-            try {
-              void navigator.clipboard?.writeText(current.text);
-            } catch {
-              /* the clipboard can refuse outside a user gesture; copying stays best-effort */
+            // The bar vanishing looks the same whether the copy worked or not; say which.
+            const written = navigator.clipboard?.writeText?.(current.text);
+            if (written && typeof written.then === 'function') {
+              written.then(
+                () => say('已复制这段文字'),
+                () => say('复制失败：浏览器不允许写剪贴板', 'error'),
+              );
+            } else {
+              say('复制失败：这个浏览器不支持写剪贴板', 'error');
             }
             dismissBar('复制之后');
             return;
@@ -4688,7 +4693,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      * @param input - the view to export: scope, filters, and how to read pins and titles.
      * @returns a message describing what happened, for the panel's notice.
      */
-    function exportOutline(input) {
+    async function exportOutline(input) {
       try {
         const stamp = new Date();
         const pad = (value) => String(value).padStart(2, '0');
@@ -4778,7 +4783,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         } catch (error) {
           console.error('[dsh-pins] 下载失败，改复制到剪贴板', error);
           try {
-            void navigator.clipboard?.writeText(markdown);
+            if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
+            await navigator.clipboard.writeText(markdown);
             return { ok: true, message: `下载被拒绝，已把 ${exported} 条提纲复制到剪贴板` };
           } catch {
             return { ok: false, message: '导出失败：浏览器既不允许下载也不允许写剪贴板' };
@@ -5591,7 +5597,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      * The same dual channel the markdown outline uses. A refused download that reports success
      * is the exact lie this plugin has been removing, so the fallback says what happened.
      */
-    function exportBackupJson(scopeId) {
+    async function exportBackupJson(scopeId) {
       try {
         const backup = buildBackup(scopeId);
         if (!backup) {
@@ -5624,7 +5630,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         } catch (error) {
           console.error('[dsh-pins] 备份下载失败，改复制到剪贴板', error);
           try {
-            void navigator.clipboard?.writeText(text);
+            if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
+            await navigator.clipboard.writeText(text);
             return { ok: true, message: `下载被拒绝，已把${scopeLabel}备份（${pins} 条）复制到剪贴板`, pins, via: 'clipboard', scope: scopeLabel };
           } catch {
             return { ok: false, message: '导出失败：浏览器既不允许下载也不允许写剪贴板' };
@@ -5649,7 +5656,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         anchor.click();
         anchor.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-        return { ok: true, message: `已保存 ${name}` };
+        // A download cannot be observed from here: this says what was asked for, not that a
+        // file arrived. Claiming "已保存" when the browser blocked it is the lie being removed.
+        return { ok: true, message: `已发起下载：${name}（没有看到文件的话，检查浏览器是否拦截了下载）` };
       } catch (error) {
         console.error('[dsh-pins] 下载失败', error);
         return { ok: false, message: `下载被拒绝：${String(error?.message ?? error)}` };
@@ -7583,10 +7592,12 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     }
 
     /** Copy text, reporting what actually happened instead of assuming success. */
-    function copyText(text, okMessage) {
+    async function copyText(text, okMessage) {
       try {
-        const result = navigator.clipboard?.writeText(text);
-        if (result && typeof result.catch === 'function') result.catch(() => announce('复制失败：浏览器不允许写剪贴板', 'error'));
+        if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable');
+        // Await the write: announcing success while the promise is still pending is how a
+        // refused copy reads as "已复制" while the text is silently lost.
+        await navigator.clipboard.writeText(text);
         announce(okMessage ?? '已复制到剪贴板', 'info');
         return true;
       } catch (error) {
@@ -8207,13 +8218,10 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             title: '复制原文',
             onClick: (event) => {
               event.stopPropagation();
-              try {
-                // The raw form is what the user selected; the normalized anchor
-                // would paste a code block as one line.
-                void navigator.clipboard?.writeText(pin.anchor?.rawQuote ?? pin.text ?? '');
-              } catch {
-                /* best effort */
-              }
+              // The raw form is what the user selected; the normalized anchor would paste a
+              // code block as one line. Going through copyText reports whether it landed.
+              const raw = pin.anchor?.rawQuote || pin.text || '';
+              if (raw !== '') void copyText(raw, '已复制原文');
             },
           },
           '⧉',
@@ -9424,7 +9432,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               className: 'tool',
               title: '把当前视图（搜索 + 标签筛选的结果）导出成 markdown 提纲',
               onClick: () => {
-                const outcome = exportOutline({
+                void exportOutline({
                   mode,
                   sessionId,
                   query,
@@ -9433,8 +9441,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                   sessions: store.sessions(),
                   list: (id) => store.list(id),
                   titleOf: (id) => readSessionTitle(context, id),
-                });
-                announce(outcome.message, outcome.ok ? 'info' : 'error');
+                }).then((outcome) => announce(outcome.message, outcome.ok ? 'info' : 'error'));
               },
             },
             h('span', { className: 'tool-icon' }, '⤓'),
@@ -10431,8 +10438,7 @@ h(SettingHead, {
               type: 'button',
               className: 'mini',
               onClick: () => {
-                const outcome = exportBackupJson();
-                setReport({ scope: 'backup', ok: outcome.ok, message: outcome.message });
+                void exportBackupJson().then((outcome) => setReport({ scope: 'backup', ok: outcome.ok, message: outcome.message }));
               },
             },
             '全部',
@@ -10452,8 +10458,7 @@ h(SettingHead, {
                   setReport({ scope: 'backup', ok: false, message: '右侧栏没有打开的对话：先打开它再导出本会话，或改用「导出全部」' });
                   return;
                 }
-                const outcome = exportBackupJson(scopedSession);
-                setReport({ scope: 'backup', ok: outcome.ok, message: outcome.message });
+                void exportBackupJson(scopedSession).then((outcome) => setReport({ scope: 'backup', ok: outcome.ok, message: outcome.message }));
               },
             },
             '本会话',
