@@ -23,6 +23,7 @@ const steps = [
   { title: 'quote 推导与压缩', args: ['test/quote-derive.js'] },
   { title: '总结数据层', args: ['test/summary.js'] },
   { title: 'API 请求层', args: ['test/api-request.js'] },
+  { title: '流式结束语义', args: ['test/stream-summary.js'] },
   { title: '重新生成的模型解析', args: ['test/model-resolve.js'] },
   { title: '会话是否在本机', args: ['test/session-presence.js'] },
   { title: '标签补全排序', args: ['test/suggest-tags.js'] },

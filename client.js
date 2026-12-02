@@ -6147,6 +6147,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       return content.trim();
     }
 
+    /** finish_reason values that mean the model finished on its own instead of being cut off. */
+    const STREAM_TERMINAL_FINISH = new Set(['stop', 'end_turn', 'stop_sequence']);
+
     /**
      * Stream one summary.
      *
@@ -6214,17 +6217,30 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const decoder = new TextDecoder();
       let buffer = '';
       let out = '';
+      // The stream's own verdict: a finish_reason, and whether a terminal marker arrived at all.
+      let finish = '';
+      let terminal = false;
+      let bad = 0;
       const handleLine = (line) => {
         const trimmed = line.trim();
         if (!trimmed.startsWith('data:')) return;
         const payload = trimmed.slice(5).trim();
-        if (payload === '' || payload === '[DONE]') return;
+        if (payload === '') return;
+        if (payload === '[DONE]') {
+          terminal = true;
+          return;
+        }
         let event = null;
         try {
           event = JSON.parse(payload);
         } catch {
+          // Gateways interleave keep-alives and comments; a line like that is counted, not fatal.
+          bad += 1;
           return;
         }
+        if (event?.type === 'message_stop') terminal = true;
+        const reason = event?.choices?.[0]?.finish_reason ?? event?.delta?.stop_reason;
+        if (reason !== undefined && reason !== null && reason !== '') finish = String(reason);
         let delta = '';
         if (format === 'anthropic') {
           if (event?.type === 'content_block_delta' && event?.delta?.type === 'text_delta') delta = String(event.delta.text ?? '');
@@ -6244,8 +6260,26 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         buffer = lines.pop() ?? '';
         for (const line of lines) handleLine(line);
       }
+      // The decoder can still hold the tail of a multi-byte character split across chunks.
+      const tail = decoder.decode();
+      if (tail !== '') buffer += tail;
       if (buffer !== '') handleLine(buffer);
       if (out.trim() === '') throw new Error('模型没有返回正文（流式响应为空）');
+      // A stream that stops with no finish_reason and no terminal marker is a dropped connection,
+      // not an answer: the text looks complete and the summary would record half of it silently.
+      if (finish === '' && !terminal) {
+        throw new Error('连接在收到结束标记之前断开了：这次输出可能不完整，请重试；若反复出现，检查网关是否支持流式返回');
+      }
+      if (finish !== '' && !STREAM_TERMINAL_FINISH.has(finish)) {
+        throw new Error(`输出被截断（finish_reason: ${finish}）：把「输出上限」调大，或换用非思考模型（例如 deepseek-chat）`);
+      }
+      if (bad > 0) {
+        // Partial success is still worth keeping, but the warning travels with the body — a note
+        // that only flashed in the modal would be gone the moment the summary is saved.
+        const note = `（本次有 ${bad} 段响应没能解析，正文可能不完整，建议重新生成）`;
+        out += `\n\n${note}`;
+        onDelta(`\n\n${note}`);
+      }
       return out.trim();
     }
 
