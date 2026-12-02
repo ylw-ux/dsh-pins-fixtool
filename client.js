@@ -9755,7 +9755,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           const parsed = parseBackup(text);
           if (!parsed.ok) {
             setPending(null);
-            setReport({ ok: false, message: parsed.message });
+            setReport({ scope: 'backup', ok: false, message: parsed.message });
             return;
           }
           const local = readJson(STATE_KEY, null);
@@ -9764,7 +9764,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           setOverwrite(new Set());
           setImportPrefs(false);
         } catch (error) {
-          setReport({ ok: false, message: `读取文件失败：${String(error?.message ?? error)}` });
+          setReport({ scope: 'backup', ok: false, message: `读取文件失败：${String(error?.message ?? error)}` });
         } finally {
           setBusy(false);
         }
@@ -9791,11 +9791,11 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         const result = applyImport(pending.plan, { overwrite, preferences: importPrefs });
         setBusy(false);
         if (!result.ok) {
-          setReport({ ok: false, message: result.message });
+          setReport({ scope: 'backup', ok: false, message: result.message });
           return;
         }
         const summary = `新增 ${result.added} 条 · 覆盖 ${result.overwritten} 条 · 标签并集 ${result.tagsMerged} 条 · 跳过重复 ${pending.plan.duplicates} 条`;
-        setReport({ ok: true, message: `导入完成：${summary}` });
+        setReport({ scope: 'backup', ok: true, message: `导入完成：${summary}` });
         const saved = downloadJson(importReportFileName(new Date()), {
           format: 'dsh-pins-import-report',
           version: 1,
@@ -9822,7 +9822,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             overwritten: overwrite.has(`${conflict.sessionId}\u0000${conflict.local.id}`),
           })),
         });
-        if (!saved.ok) setReport({ ok: true, message: `导入完成：${summary}（报告文件未能保存）` });
+        if (!saved.ok) setReport({ scope: 'backup', ok: true, message: `导入完成：${summary}（报告文件未能保存）` });
         setPending(null);
         // The import may have added models or replaced the selected one: reload the editor so
         // the Key field cannot keep showing a value that no longer belongs to this model.
@@ -9839,12 +9839,12 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           const opened = window.open(url, '_blank', 'noopener,noreferrer');
           if (!opened) {
             URL.revokeObjectURL(url);
-            setReport({ ok: false, message: '浏览器拦住了新标签页：请允许本站弹窗后再点一次' });
+            setReport({ scope: 'backup', ok: false, message: '浏览器拦住了新标签页：请允许本站弹窗后再点一次' });
             return;
           }
           window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
         } catch (error) {
-          setReport({ ok: false, message: `打开对比失败：${String(error?.message ?? error)}` });
+          setReport({ scope: 'backup', ok: false, message: `打开对比失败：${String(error?.message ?? error)}` });
         }
       };
       // Passages filed before the no-overlap rule can still overlap each other. Counted so the
