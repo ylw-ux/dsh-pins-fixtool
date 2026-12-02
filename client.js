@@ -7443,7 +7443,10 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      * unsafely is not. Links are limited to http(s) and open in a new tab.
      */
     function renderMarkdown(source) {
-      const lines = String(source ?? '').split('\n');
+      // Normalize CR and CRLF first: a body pasted from Windows carries \r, and `.` never
+      // matches it — the list tests below match such a line once and then fail on the stricter
+      // pattern, which used to spin forever on the same line.
+      const lines = String(source ?? '').replace(/\r\n?/g, '\n').split('\n');
       const blocks = [];
       const paragraph = [];
       let index = 0;
@@ -7452,6 +7455,34 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         if (paragraph.length === 0) return;
         blocks.push(h('p', { key: `md-p${id++}` }, renderInline(paragraph.join(' '), `md-p${id}`)));
         paragraph.length = 0;
+      };
+      /** Split one table row on unescaped pipes; `\\|` keeps a literal pipe inside the cell. */
+      const tableCells = (row) => {
+        let text = String(row ?? '').trim();
+        if (text.startsWith('|')) text = text.slice(1);
+        if (text.endsWith('|') && !text.endsWith('\\|')) text = text.slice(0, -1);
+        const cells = [];
+        let current = '';
+        for (let i = 0; i < text.length; i += 1) {
+          if (text[i] === '\\' && text[i + 1] === '|') {
+            current += '|';
+            i += 1;
+            continue;
+          }
+          if (text[i] === '|') {
+            cells.push(current.trim());
+            current = '';
+            continue;
+          }
+          current += text[i];
+        }
+        cells.push(current.trim());
+        return cells;
+      };
+      /** A separator row is dashes (optionally with alignment colons), one cell per column. */
+      const isTableSeparator = (row) => {
+        const cells = tableCells(row);
+        return cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell));
       };
       while (index < lines.length) {
         const line = lines[index];
@@ -7492,14 +7523,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           blocks.push(h('blockquote', { key: `md-q${id++}` }, renderInline(quote.join(' '), `md-q${id}`)));
           continue;
         }
-        if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[index + 1] ?? '') && (lines[index + 1] ?? '').includes('-')) {
+        if (/^\s*\|.*\|\s*$/.test(line) && isTableSeparator(lines[index + 1] ?? '')) {
           flush();
-          const cells = (row) =>
-            row
-              .trim()
-              .replace(/^\||\|$/g, '')
-              .split('|')
-              .map((cell) => cell.trim());
+          const cells = tableCells;
           const header = cells(line);
           index += 2; // 表头 + 分隔行
           const rows = [];
@@ -7517,7 +7543,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 'tbody',
                 null,
                 rows.map((row, rowIndex) =>
-                  h('tr', { key: `md-tr${tableId}-${rowIndex}` }, row.map((cell, cellIndex) => h('td', { key: `md-td${tableId}-${rowIndex}-${cellIndex}` }, renderInline(cell, `md-td${tableId}-${rowIndex}-${cellIndex}`)))),
+                  h('tr', { key: `md-tr${tableId}-${rowIndex}` }, row.slice(0, header.length).map((cell, cellIndex) => h('td', { key: `md-td${tableId}-${rowIndex}-${cellIndex}` }, renderInline(cell, `md-td${tableId}-${rowIndex}-${cellIndex}`)))),
                 ),
               ),
             ),
@@ -7530,31 +7556,48 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           const items = [];
           const stack = [{ depth: -1, children: items }];
           while (index < lines.length) {
-            const match = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(lines[index]);
-            if (!match) break;
+            const match = /^(\s*)([-*+]|\d+[.)])\s+([\s\S]*)$/.exec(lines[index]);
+            // The outer test matched but this stricter one did not. Advancing keeps the loop finite
+            // instead of retrying the same line forever.
+            if (!match) {
+              index += 1;
+              break;
+            }
             const depth = Math.min(3, Math.floor(match[1].replace(/\t/g, '  ').length / 2));
             while (stack.length > 1 && stack[stack.length - 1].depth >= depth) stack.pop();
-            const item = { text: match[3], ordered: /\d/.test(match[2]), children: [] };
+            const ordered = /^\d/.test(match[2]);
+            const item = { text: match[3], ordered, start: ordered ? Number.parseInt(match[2], 10) || 1 : 1, children: [] };
             stack[stack.length - 1].children.push(item);
             stack.push({ depth, children: item.children });
             index += 1;
           }
+          // A run that switches between ordered and unordered is two lists: one <ol> would
+          // renumber the bullets, one <ul> would swallow the numbers. Consecutive items of the
+          // same kind stay together, and an ordered run keeps the number it started at.
           const renderItems = (nodes, depth) => {
-            const ordered = nodes[0]?.ordered === true;
-            return h(
-              ordered ? 'ol' : 'ul',
-              { key: `md-l${id++}` },
-              nodes.map((item, itemIndex) =>
-                h(
-                  'li',
-                  { key: `md-li-${depth}-${itemIndex}` },
-                  renderInline(item.text, `md-li-${depth}-${itemIndex}`),
-                  item.children.length > 0 ? renderItems(item.children, depth + 1) : null,
+            const groups = [];
+            for (const node of nodes) {
+              const last = groups[groups.length - 1];
+              if (last && last.ordered === node.ordered) last.nodes.push(node);
+              else groups.push({ ordered: node.ordered, nodes: [node] });
+            }
+            return groups.map((group, groupIndex) => {
+              const start = group.ordered && group.nodes[0].start > 1 ? group.nodes[0].start : undefined;
+              return h(
+                group.ordered ? 'ol' : 'ul',
+                { key: `md-l${id++}-${groupIndex}`, start },
+                group.nodes.map((item, itemIndex) =>
+                  h(
+                    'li',
+                    { key: `md-li-${depth}-${groupIndex}-${itemIndex}` },
+                    renderInline(item.text, `md-li-${depth}-${groupIndex}-${itemIndex}`),
+                    item.children.length > 0 ? renderItems(item.children, depth + 1) : null,
+                  ),
                 ),
-              ),
-            );
+              );
+            });
           };
-          blocks.push(renderItems(items, 0));
+          blocks.push(...renderItems(items, 0));
           continue;
         }
         if (line.trim() === '') {
