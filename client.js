@@ -1222,6 +1222,37 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * The interval an anchor occupies in raw text, or null when it has none.
+     *
+     * Raw is the space the painted range lives in: it counts the text the projection keeps
+     * (hidden and aria-hidden content), so overlap answers agree with what the user sees.
+     */
+    function rawInterval(anchor) {
+      const start = Number(anchor?.rawOffset);
+      const length = Number(anchor?.rawLength);
+      if (!Number.isFinite(start) || start < 0 || !Number.isFinite(length) || length <= 0) return null;
+      return { start, end: start + length };
+    }
+
+    /**
+     * The interval in whitespace-collapsed text — what `offset` was measured in.
+     *
+     * Records written before raw ranges existed only have this one, so it stays as the fallback;
+     * comparing a raw offset against a collapsed one would be mixing two units.
+     */
+    function quoteInterval(anchor) {
+      const start = Number(anchor?.offset);
+      const length = anchorQuote(anchor).length;
+      if (!Number.isFinite(start) || start < 0 || length <= 0) return null;
+      return { start, end: start + length };
+    }
+
+    /** Intersection; touching ends are not an overlap (two passages that meet are two). */
+    function intervalsIntersect(left, right) {
+      return left.start < right.end && right.start < left.end;
+    }
+
+    /**
      * Whether two pins address the same passage.
      *
      * A passage is identified by its message *and* its text: one message may hold many
@@ -1237,10 +1268,19 @@ window.__ModuleLoader__.load({
       if (!left || !right) return false;
       if (left.flowKey !== right.flowKey) return false;
       if (typeof left.rawQuote === 'string' && typeof right.rawQuote === 'string') {
-        return left.rawQuote === right.rawQuote;
+        if (left.rawQuote !== right.rawQuote) return false;
+      } else {
+        const leftQuote = anchorQuote(left);
+        if (leftQuote === '' || leftQuote !== anchorQuote(right)) return false;
       }
-      const leftQuote = anchorQuote(left);
-      return leftQuote !== '' && leftQuote === anchorQuote(right);
+      // The same words can appear twice in one message, and they are two passages. A different
+      // block inside the same row is already different; when both records carry a raw range, the
+      // ranges have to intersect too. Without ranges the text is all there is.
+      if (left.node && right.node && left.node !== right.node) return false;
+      const leftSpan = rawInterval(left);
+      const rightSpan = rawInterval(right);
+      if (!leftSpan || !rightSpan) return true;
+      return intervalsIntersect(leftSpan, rightSpan);
     }
 
     /**
@@ -1363,29 +1403,31 @@ window.__ModuleLoader__.load({
      * be told apart in the transcript — a click would have to guess which passage the user
      * means — and the same words filed twice both clutter the panel and waste storage.
      *
-     * Intervals are compared in the whitespace-collapsed text of the same node, the space both
-     * `offset` values were measured in. **Touching ends are not an overlap**: two passages
-     * that meet exactly are two passages. An anchor whose offset could not be read (`-1`)
-     * never counts as overlapping — refusing a passage the plugin cannot even place would be
-     * worse than letting a duplicate through.
+     * Intervals are compared in raw text when both records carry a raw range (the space the
+     * painted mark lives in), and in whitespace-collapsed text otherwise — never one against
+     * the other. **Touching ends are not an overlap**: two passages that meet exactly are two
+     * passages. An anchor whose interval cannot be read at all never counts as overlapping —
+     * refusing a passage the plugin cannot even place would be worse than letting one through.
      *
      * @returns the pin that blocks the selection, or null.
      */
     function findOverlappingPin(pins, anchor) {
       const row = String(anchor?.flowKey ?? '');
-      const start = Number(anchor?.offset);
-      const length = anchorQuote(anchor).length;
-      if (row === '' || !Number.isFinite(start) || start < 0 || length <= 0) return null;
-      const end = start + length;
+      const mineRaw = rawInterval(anchor);
+      const mineQuote = quoteInterval(anchor);
+      if (row === '' || (!mineRaw && !mineQuote)) return null;
       const node = String(anchor?.node ?? row);
       for (const pin of pins ?? []) {
         const other = pin?.anchor;
         if (!other || String(other.flowKey ?? '') !== row) continue;
         if (String(other.node ?? other.flowKey ?? '') !== node) continue;
-        const otherStart = Number(other.offset);
-        const otherLength = anchorQuote(other).length;
-        if (!Number.isFinite(otherStart) || otherStart < 0 || otherLength <= 0) continue;
-        if (start < otherStart + otherLength && otherStart < end) return pin;
+        const theirRaw = rawInterval(other);
+        const theirQuote = quoteInterval(other);
+        // One unit for both sides: raw when both have it, collapsed otherwise.
+        const mine = mineRaw && theirRaw ? mineRaw : mineQuote;
+        const theirs = mineRaw && theirRaw ? theirRaw : theirQuote;
+        if (!mine || !theirs) continue;
+        if (intervalsIntersect(mine, theirs)) return pin;
       }
       return null;
     }
@@ -1401,19 +1443,25 @@ window.__ModuleLoader__.load({
       const byNode = new Map();
       for (const pin of pins ?? []) {
         const anchor = pin?.anchor;
-        const start = Number(anchor?.offset);
-        const length = anchorQuote(anchor).length;
-        if (!Number.isFinite(start) || start < 0 || length <= 0) continue;
+        const raw = rawInterval(anchor);
+        const quote = quoteInterval(anchor);
+        if (!raw && !quote) continue;
         const key = `${String(anchor.flowKey ?? '')}\u0000${String(anchor.node ?? anchor.flowKey ?? '')}`;
         const rows = byNode.get(key);
-        if (rows) rows.push({ start, end: start + length });
-        else byNode.set(key, [{ start, end: start + length }]);
+        if (rows) rows.push({ raw, quote });
+        else byNode.set(key, [{ raw, quote }]);
       }
       let count = 0;
       for (const rows of byNode.values()) {
-        rows.sort((left, right) => left.start - right.start);
+        // One unit for the whole group: raw when every record has a raw range, collapsed
+        // otherwise. Intervals measured against different text are not comparable.
+        const useRaw = rows.every((row) => row.raw);
+        const spans = rows
+          .map((row) => (useRaw ? row.raw : row.quote))
+          .filter(Boolean)
+          .sort((left, right) => left.start - right.start);
         let reach = -1;
-        for (const row of rows) {
+        for (const row of spans) {
           if (row.start < reach) count += 1;
           if (row.end > reach) reach = row.end;
         }

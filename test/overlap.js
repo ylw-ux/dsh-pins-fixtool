@@ -26,9 +26,9 @@ function extract(name) {
 }
 
 const factory = new Function(
-  `${extract('anchorQuote')}\n${extract('findOverlappingPin')}\n${extract('countOverlappingPins')}\nreturn { findOverlappingPin, countOverlappingPins };`,
+  `${extract('anchorQuote')}\n${extract('rawInterval')}\n${extract('quoteInterval')}\n${extract('intervalsIntersect')}\n${extract('sameAnchor')}\n${extract('findOverlappingPin')}\n${extract('countOverlappingPins')}\nreturn { sameAnchor, findOverlappingPin, countOverlappingPins };`,
 );
-const { findOverlappingPin, countOverlappingPins } = factory();
+const { sameAnchor, findOverlappingPin, countOverlappingPins } = factory();
 
 const results = [];
 const check = (name, ok, detail = '') => results.push([name, ok, detail]);
@@ -53,6 +53,42 @@ check('旧片段偏移读不到 → 放行', findOverlappingPin([mk('r1', -1, 'a
 check('候选偏移读不到 → 放行', findOverlappingPin([mk('r1', 10, 'abcdef')], cand('r1', -1, 'abcdef')) === null);
 check('空 quote → 放行', findOverlappingPin([mk('r1', 10, '')], cand('r1', 10, 'abc')) === null);
 check('截断片段之后紧接的选区 → 放行', findOverlappingPin([mk('r1', 0, 'x'.repeat(2000))], cand('r1', 2000, 'yy')) === null);
+
+// —— 测量空间：raw 优先（F-19 / F-20）——
+// 同一对记录，在 raw 空间不相交、在折叠空间相交。判定必须跟阴影用同一个空间。
+{
+  const foldedPin = { anchor: { flowKey: 'r1', node: 'n1', offset: 10, quote: 'abc', rawOffset: 20, rawLength: 3 } };
+  const foldedCand = { flowKey: 'r1', node: 'n1', offset: 10, quote: 'xy', rawOffset: 10, rawLength: 2 };
+  check('raw 空间不相交 → 放行（折叠空间里会误判重叠）', findOverlappingPin([foldedPin], foldedCand) === null);
+}
+{
+  const legacy = { anchor: { flowKey: 'r1', node: 'n1', offset: 10, quote: 'abcdef' } };
+  const fresh = { flowKey: 'r1', node: 'n1', offset: 10, quote: 'abcdef', rawOffset: 100, rawLength: 6 };
+  check('一边没有 raw → 两边都用折叠空间（不混单位）', findOverlappingPin([legacy], fresh) !== null);
+}
+{
+  // 旧数据的 quote 与 rawQuote 折叠后不同：按 raw 长度算，长度 4 而不是 quote 的 7。
+  const legacyQuote = { anchor: { flowKey: 'r1', node: 'n1', offset: 0, quote: 'abcd', rawOffset: 0, rawLength: 4, rawQuote: 'a b c d' } };
+  const next = { flowKey: 'r1', node: 'n1', offset: 5, quote: 'efg', rawOffset: 4, rawLength: 3 };
+  check('旧数据 quote 与 raw 长度分歧时按 raw 区间比较', findOverlappingPin([legacyQuote], next) === null);
+}
+{
+  const a = { anchor: { flowKey: 'r1', node: 'n1', offset: 0, quote: 'abcde', rawOffset: 0, rawLength: 10 } };
+  const b = { anchor: { flowKey: 'r1', node: 'n1', offset: 0, quote: 'fghij', rawOffset: 5, rawLength: 10 } };
+  check('计数同样按 raw 区间：一对重叠 → 1', countOverlappingPins([a, b]) === 1);
+  const c = { anchor: { flowKey: 'r1', node: 'n1', offset: 0, quote: 'abcde', rawOffset: 0, rawLength: 10 } };
+  const d = { anchor: { flowKey: 'r1', node: 'n1', offset: 10, quote: 'fghij', rawOffset: 10, rawLength: 10 } };
+  check('计数：raw 首尾相接 → 0', countOverlappingPins([c, d]) === 0);
+}
+
+// —— 身份：同一段文字的两处不是同一段（F-18）——
+const ident = (over) => ({ flowKey: 'r1', node: 'n1', rawQuote: '相同的话', rawOffset: 0, rawLength: 4, ...over });
+check('同文同区间 → 同一段', sameAnchor(ident({}), ident({})) === true);
+check('同文不同区间（第二处）→ 不是同一段', sameAnchor(ident({}), ident({ rawOffset: 50 })) === false);
+check('同文相交的区间 → 同一段', sameAnchor(ident({ rawOffset: 0 }), ident({ rawOffset: 2 })) === true);
+check('同文不同节点 → 不是同一段', sameAnchor(ident({}), ident({ node: 'n2' })) === false);
+check('同文、另一方没有区间 → 视为同一段（旧数据）', sameAnchor(ident({}), { flowKey: 'r1', node: 'n1', rawQuote: '相同的话' }) === true);
+check('不同文 → 不是同一段', sameAnchor(ident({}), ident({ rawQuote: '别的话' })) === false);
 
 // —— 计数 ——
 check('无重叠 → 0', countOverlappingPins([mk('r1', 0, 'abcd'), mk('r1', 10, 'efgh')]) === 0);
