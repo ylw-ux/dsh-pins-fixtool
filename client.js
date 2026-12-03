@@ -1454,8 +1454,11 @@ window.__ModuleLoader__.load({
           if (!parent) return NodeFilter.FILTER_REJECT;
           const tag = parent.tagName;
           if (tag === 'SCRIPT' || tag === 'STYLE') return NodeFilter.FILTER_REJECT;
-          if (window.getComputedStyle(parent).display === 'none') return NodeFilter.FILTER_REJECT;
-          if (parent.closest('[hidden],[aria-hidden="true"]')) return NodeFilter.FILTER_REJECT;
+          // No visibility filtering here on purpose. `raw` has to equal what `Range.toString()`
+          // returns over the same row, because that is how the stored quote was produced: skipping
+          // aria-hidden (KaTeX keeps a screen-reader copy) or folded text shifts every offset after
+          // it, so the same words stop matching. Indexing hidden text is harmless — a mark painted
+          // there is invisible until the block is opened, and opening it is one click away.
           return NodeFilter.FILTER_ACCEPT;
         },
       });
@@ -1618,11 +1621,32 @@ window.__ModuleLoader__.load({
         const found = [];
         for (const row of scope.querySelectorAll('[data-chat-flow-key],[data-chat-anchor-key]')) {
           if (row.closest('[data-dsh-pins]')) continue;
+          // Folded process rows stay mounted (hidden="until-found"). A highlight painted into one
+          // is invisible, so this pass leaves them alone; the card reports why instead.
+          if (row.closest('[hidden]')) continue;
           found.push(row);
         }
         return found;
       } catch {
         return [];
+      }
+    }
+
+    /**
+     * Whether a located range is inside a searchable-hidden subtree.
+     *
+     * Folding never unmounts the DOM: the host puts hidden="until-found" on the row, or on a
+     * disclosure inside it. The passage is still indexed (that is what makes it findable at all
+     * once the projection is consistent), but a mark painted there cannot be seen — so the card
+     * says "folded" instead of promising a highlight.
+     */
+    function isFoldedRange(range) {
+      const node = range?.commonAncestorContainer ?? null;
+      const element = node?.nodeType === 1 ? node : node?.parentElement ?? null;
+      try {
+        return element?.closest?.('[hidden]') != null;
+      } catch {
+        return false;
       }
     }
 
@@ -1792,11 +1816,34 @@ window.__ModuleLoader__.load({
             const anchor = row.getAttribute('data-chat-anchor-key');
             if (anchor && !byKey.has(anchor)) byKey.set(anchor, row);
           }
+          // Built once per pass and only when a pin's row is not visible: folding hides the
+          // row itself, and "your passage is in a folded block" is a different answer from
+          // "not on screen". Nothing is painted for these rows.
+          let foldedByKey = null;
+          const foldedRowFor = (flowKey) => {
+            if (typeof flowKey !== 'string' || flowKey === '') return null;
+            if (foldedByKey === null) {
+              foldedByKey = new Map();
+              try {
+                const scope = document.querySelector('[data-conversation-scroll]') ?? document;
+                for (const row of scope.querySelectorAll('[data-chat-flow-key],[data-chat-anchor-key]')) {
+                  if (row.closest('[data-dsh-pins]') || !row.closest('[hidden]')) continue;
+                  const flow = row.getAttribute('data-chat-flow-key');
+                  if (flow && !foldedByKey.has(flow)) foldedByKey.set(flow, row);
+                  const anchor = row.getAttribute('data-chat-anchor-key');
+                  if (anchor && !foldedByKey.has(anchor)) foldedByKey.set(anchor, row);
+                }
+              } catch {
+                /* no DOM, no fold information */
+              }
+            }
+            return foldedByKey.get(flowKey) ?? null;
+          };
           for (const pin of store.list(sessionId)) {
             seen.add(pin.id);
             const row = byKey.get(pin.anchor?.flowKey) ?? null;
             if (!row) {
-              reportMarker(pin.id, 'pending');
+              reportMarker(pin.id, foldedRowFor(pin.anchor?.flowKey) ? 'folded' : 'pending');
               continue;
             }
             // Reuse the previous range when the row still holds it: a Range tracks the DOM,
@@ -1818,7 +1865,9 @@ window.__ModuleLoader__.load({
             if (located.range) {
               ranges.push(located.range);
               markerState.ranges.set(pin.id, located.range);
-              reportMarker(pin.id, 'ok');
+              // A located range can still be invisible: the passage sits inside a disclosure that
+              // is folded. Reporting "ok" would promise a mark the user cannot see.
+              reportMarker(pin.id, isFoldedRange(located.range) ? 'folded' : 'ok');
             } else {
               reportMarker(pin.id, 'miss');
             }
@@ -2249,14 +2298,19 @@ window.__ModuleLoader__.load({
      * differ only for grouped rows, and the anchor attribute is the one the
      * Conversation's own jump logic reads.
      */
-    function findFlowRow(flowKey) {
+    function findFlowRow(flowKey, options) {
       if (typeof flowKey !== 'string' || flowKey === '') return null;
+      const includeHidden = options?.includeHidden === true;
       try {
         for (const candidate of document.querySelectorAll('[data-chat-flow-key],[data-chat-anchor-key]')) {
           if (
             candidate.getAttribute('data-chat-flow-key') === flowKey ||
             candidate.getAttribute('data-chat-anchor-key') === flowKey
           ) {
+            // A folded row is mounted but not shown. "Found" must mean "visible" for anyone who
+            // is going to scroll to it; the jump path asks for hidden rows explicitly so it can
+            // open the fold first.
+            if (!includeHidden && candidate.closest('[hidden]')) continue;
             return candidate;
           }
         }
@@ -2279,8 +2333,8 @@ window.__ModuleLoader__.load({
      *
      * @returns `{ row, via }` with `via` naming which anchor answered.
      */
-    function resolveRow(pin) {
-      const byKey = findFlowRow(pin?.anchor?.flowKey);
+    function resolveRow(pin, options) {
+      const byKey = findFlowRow(pin?.anchor?.flowKey, options);
       if (byKey) return { row: byKey, via: 'key' };
       const turn = pin?.anchor?.turn;
       const order = pin?.anchor?.msgOrder;
@@ -2465,12 +2519,45 @@ window.__ModuleLoader__.load({
      *   `'message'` when only the message could be located, `'missing'` when the
      *   message is not in the loaded window.
      */
+    /**
+     * Open the host's folded ancestors of one node.
+     *
+     * Folding sets hidden="until-found" and the host listens for `beforematch` on that element
+     * (its own reveal callback opens the group). The browser fires the same event for find-in-page,
+     * so a plugin may send it; nothing is forced open behind the user's back unless they clicked.
+     *
+     * @returns whether anything was folded, i.e. whether the caller has to wait a frame.
+     */
+    function revealHidden(target) {
+      const node = target?.commonAncestorContainer ?? target ?? null;
+      let element = node?.nodeType === 1 ? node : node?.parentElement ?? null;
+      let found = false;
+      while (element) {
+        if (element.getAttribute?.('hidden') === 'until-found') {
+          try {
+            element.dispatchEvent(new Event('beforematch'));
+          } catch {
+            /* a DOM that refuses the event is not a reason to fail the jump */
+          }
+          found = true;
+        }
+        element = element.parentElement;
+      }
+      return found;
+    }
+
     function jumpToPin(pin, context) {
       clearPulse();
       const flowKey = pin?.anchor?.flowKey;
       if (typeof flowKey !== 'string' || flowKey === '') return 'missing';
 
-      const resolved = resolveRow(pin);
+      let resolved = resolveRow(pin);
+      if (!resolved.row) {
+        // The row may be mounted but folded. Looking again with hidden rows allowed is what turns
+        // "cannot jump" into "open the fold and go there".
+        const folded = resolveRow(pin, { includeHidden: true });
+        if (folded.row) resolved = folded;
+      }
       const row = resolved.row;
       if (!row) {
         // Not mounted: it may be below the loaded window (history paginates
@@ -2481,7 +2568,7 @@ window.__ModuleLoader__.load({
           let frames = 0;
           const retry = () => {
             frames += 1;
-            const late = resolveRow(pin).row;
+            const late = resolveRow(pin, { includeHidden: true }).row;
             if (late) {
               const lateLocated = locateQuote(late, pin);
               scrollToRange(lateLocated.range) || scrollToRow(late);
@@ -2495,6 +2582,29 @@ window.__ModuleLoader__.load({
       }
 
       const located = locateQuote(row, pin);
+      // Reveal before scrolling: the passage (or the row itself) can be folded, and a range inside
+      // a still-hidden element has no layout to scroll to. The host commits the un-fold in an
+      // effect, so the scroll and the flash happen on a later frame — a few, if needed.
+      if (revealHidden(located.range ?? row)) {
+        let tries = 3;
+        const settle = () => {
+          window.requestAnimationFrame(() => {
+            const again = locateQuote(row, pin);
+            const scrolled = again.range ? scrollToRange(again.range) : false;
+            if (!scrolled && tries > 0) {
+              tries -= 1;
+              settle();
+              return;
+            }
+            if (scrolled) flashRange(again.range);
+            else scrollToRow(row);
+            row.setAttribute('data-dsh-pins-flash', '');
+            window.setTimeout(() => row.removeAttribute('data-dsh-pins-flash'), 2000);
+          });
+        };
+        settle();
+        return located.range ? located.verdict : 'message';
+      }
 
       if (!(located.range && scrollToRange(located.range))) scrollToRow(row);
       row.setAttribute('data-dsh-pins-flash', '');
@@ -8401,6 +8511,13 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 'span',
                 { className: 'warn', title: '这条对话不在这台机器上：卡片仍可查看、复制、加标签，但跳不回原文' },
                 '原会话不在本机',
+              )
+            : null,
+          markerReport.get(pin.id) === 'folded'
+            ? h(
+                'span',
+                { className: 'hint', title: '这段文字在折叠的推理 / 工具输出里：点卡片会展开它并高亮' },
+                '该段被折叠',
               )
             : null,
           markerReport.get(pin.id) === 'miss'
