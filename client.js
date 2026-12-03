@@ -3629,6 +3629,41 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
   .dsh-pins-card.is-fresh{border-color:var(--dsw-alias-brand-primary);
     background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent)}
   [data-dsh-pins-flash]{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent)}}
+
+/* 片段地图：对话级全局图。DOM 卡片做节点，一层只画边的 SVG，坐标由 JS 算好；缩放与平移
+   只改外层 wrapper 的那一个 transform，两层永远对得上。 */
+.dsh-pins-map{display:flex;flex:1;flex-direction:column;min-height:0;height:100%;position:relative;
+  background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:inherit}
+.dsh-pins-map-head{display:flex;align-items:center;gap:8px;flex:none;padding:10px 14px;
+  border-bottom:1px solid var(--dsw-alias-border-l1);font-size:var(--dsw-font-xxs-12-font-size,12px);
+  color:var(--dsw-alias-label-secondary);flex-wrap:wrap}
+.dsh-pins-map-head b{color:var(--dsw-alias-label-primary);font:var(--dsw-font-xxs-strong-12)}
+.dsh-pins-map-badge{padding:1px 6px;border:1px solid var(--dsw-alias-border-l2);
+  border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-tertiary)}
+.dsh-pins-map-spacer{flex:1;min-width:8px}
+.dsh-pins-map-tool{padding:4px 10px;border:1px solid var(--dsw-alias-border-l2);
+  border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-overlay);
+  color:var(--dsw-alias-label-secondary);font:inherit;cursor:pointer}
+.dsh-pins-map-tool:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.dsh-pins-map-body{position:relative;flex:1;min-height:0;overflow:hidden;cursor:grab;touch-action:none}
+.dsh-pins-map-body[data-dragging]{cursor:grabbing}
+.dsh-pins-map-world{position:absolute;left:0;top:0;transform-origin:0 0}
+.dsh-pins-map-edges{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.dsh-pins-map-edge{stroke:var(--dsw-alias-border-l2);fill:none}
+.dsh-pins-map-node{position:absolute;display:flex;flex-direction:column;justify-content:center;gap:3px;
+  padding:0 12px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);
+  border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-overlay);
+  box-shadow:var(--dsw-elevation-prominent);overflow:hidden;user-select:none}
+.dsh-pins-map-node:hover{border-color:var(--dsw-alias-brand-primary)}
+.dsh-pins-map-node[data-current]{border-color:var(--dsw-alias-brand-primary);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent)}
+.dsh-pins-map-node b{font:var(--dsw-font-xxs-strong-12);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsh-pins-map-node span{font-size:var(--dsw-font-xxs-12-font-size,12px);color:var(--dsw-alias-label-tertiary);
+  white-space:nowrap}
+.dsh-pins-map-empty{display:flex;flex:1;align-items:center;justify-content:center;padding:24px;text-align:center;
+  color:var(--dsw-alias-label-tertiary);font-size:var(--dsw-font-xxs-12-font-size,12px)}
+.dsh-pins-map-empty b{display:block;margin-bottom:6px;color:var(--dsw-alias-label-secondary)}
+.dsh-pins-map-empty p{margin:0;line-height:1.6}
       `;
       try {
         const element = document.createElement('style');
@@ -8511,6 +8546,207 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       );
     }
 
+    /**
+     * Deterministic layout for the conversation map: a grid, in the order the caller passes.
+     *
+     * Never a force simulation. With as few edges as this data produces, a physics layout would
+     * still push the cards apart and draw a shape that looks like structure the map does not have.
+     */
+    function layoutConversationMap(nodes) {
+      const columns = 4;
+      const cell = { width: 220, height: 104 };
+      const box = { width: 184, height: 64 };
+      const margin = 24;
+      const positions = new Map();
+      for (let index = 0; index < nodes.length; index += 1) {
+        positions.set(nodes[index].id, {
+          x: margin + (index % columns) * cell.width,
+          y: margin + Math.floor(index / columns) * cell.height,
+        });
+      }
+      const rows = Math.max(1, Math.ceil(nodes.length / columns));
+      return {
+        positions,
+        box,
+        width: margin * 2 + columns * cell.width,
+        height: margin * 2 + rows * cell.height,
+      };
+    }
+
+    /**
+     * The map view: conversations first, and only real relations drawn.
+     *
+     * A node is a conversation that has pins; an edge exists when one summary cites passages from
+     * both sides. With no such summary the map is a field of loose cards — the honest picture, so
+     * no filler links are invented. Nodes are DOM cards (CJK titles, sublabels, hover affordances)
+     * over one SVG layer that only draws lines; both share the same coordinates and transform.
+     */
+    function PinsMapView({ sessionId }) {
+      const [revision, setRevision] = React.useState(0);
+      React.useEffect(() => {
+        const bump = () => setRevision((value) => value + 1);
+        const offPins = store.subscribe(bump);
+        const offSummaries = summaryStore.subscribe(bump);
+        return () => {
+          offPins();
+          offSummaries();
+        };
+      }, []);
+      const graph = React.useMemo(() => {
+        const sessions = store.sessions().map(([id, entry, updatedAt]) => ({
+          id,
+          title: typeof entry?.title === 'string' ? entry.title : '',
+          pins: entry?.pins,
+          updatedAt: Number(updatedAt) || Number(entry?.updatedAt) || 0,
+        }));
+        return buildConversationGraph(summaryStore.items(), sessions);
+        // Recomputed when the pin store or the summary store notifies.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [revision]);
+      const [view, setView] = React.useState({ k: 1, x: 0, y: 0 });
+      const [dragging, setDragging] = React.useState(false);
+      const bodyRef = React.useRef(null);
+      const dragRef = React.useRef(null);
+      React.useEffect(() => {
+        const body = bodyRef.current;
+        if (!body) return undefined;
+        // A native listener: React's wheel handler is passive, so preventDefault there would be
+        // ignored and the transcript behind the map would scroll while zooming.
+        const onWheel = (event) => {
+          event.preventDefault();
+          const rect = body.getBoundingClientRect();
+          const sx = event.clientX - rect.left;
+          const sy = event.clientY - rect.top;
+          const factor = event.deltaY < 0 ? 1.1 : 0.9;
+          setView((current) => {
+            const k = Math.min(2.4, Math.max(0.35, current.k * factor));
+            const ratio = k / current.k;
+            return { k, x: sx - (sx - current.x) * ratio, y: sy - (sy - current.y) * ratio };
+          });
+        };
+        body.addEventListener('wheel', onWheel, { passive: false });
+        return () => body.removeEventListener('wheel', onWheel);
+      }, []);
+      const onPointerDown = (event) => {
+        if (event.button !== 0) return;
+        bodyRef.current?.setPointerCapture?.(event.pointerId);
+        dragRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        setDragging(true);
+      };
+      const onPointerMove = (event) => {
+        const current = dragRef.current;
+        if (!current || current.id !== event.pointerId) return;
+        const dx = event.clientX - current.x;
+        const dy = event.clientY - current.y;
+        dragRef.current = { ...current, x: event.clientX, y: event.clientY };
+        setView((value) => ({ ...value, x: value.x + dx, y: value.y + dy }));
+      };
+      const endDrag = (event) => {
+        if (!dragRef.current || dragRef.current.id !== event.pointerId) return;
+        dragRef.current = null;
+        setDragging(false);
+      };
+      if (graph.nodes.length === 0) {
+        return h(
+          'div',
+          { className: 'dsh-pins-map' },
+          h('div', { className: 'dsh-pins-map-head' }, h('b', null, '片段地图')),
+          h(
+            'div',
+            { className: 'dsh-pins-map-empty' },
+            h(
+              'div',
+              null,
+              h('b', null, '还没有可以连起来的片段'),
+              h('p', null, '在对话里固定几段文字后，这里会以对话为单位把它们排成一张图。'),
+            ),
+          ),
+        );
+      }
+      const MAX_NODES = 40;
+      const visible = graph.nodes.slice(0, MAX_NODES);
+      const hiddenCount = graph.nodes.length - visible.length;
+      const layout = layoutConversationMap(visible);
+      return h(
+        'div',
+        { className: 'dsh-pins-map' },
+        h(
+          'div',
+          { className: 'dsh-pins-map-head' },
+          h('b', null, '片段地图'),
+          h('span', null, `${graph.nodes.length} 个对话 · ${graph.edges.length} 条连接`),
+          graph.oversized > 0
+            ? h(
+                'span',
+                { className: 'dsh-pins-map-badge', title: '覆盖对话太多的总结不画边，避免盖住别的关系' },
+                `另有 ${graph.oversized} 条多对话总结`,
+              )
+            : null,
+          hiddenCount > 0 ? h('span', { className: 'dsh-pins-map-badge' }, `还有 ${hiddenCount} 个对话未显示`) : null,
+          h('span', { className: 'dsh-pins-map-spacer' }),
+          h('button', { type: 'button', className: 'dsh-pins-map-tool', onClick: () => setView({ k: 1, x: 0, y: 0 }) }, '重置'),
+        ),
+        h(
+          'div',
+          {
+            ref: bodyRef,
+            className: 'dsh-pins-map-body',
+            'data-dragging': dragging ? '' : undefined,
+            onPointerDown,
+            onPointerMove,
+            onPointerUp: endDrag,
+            onPointerCancel: endDrag,
+          },
+          h(
+            'div',
+            {
+              className: 'dsh-pins-map-world',
+              style: { width: layout.width, height: layout.height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` },
+            },
+            h(
+              'svg',
+              { className: 'dsh-pins-map-edges', width: layout.width, height: layout.height, 'aria-hidden': 'true' },
+              graph.edges.map((edge) => {
+                const from = layout.positions.get(edge.a);
+                const to = layout.positions.get(edge.b);
+                if (!from || !to) return null;
+                const cx = layout.box.width / 2;
+                const cy = layout.box.height / 2;
+                return h(
+                  'line',
+                  {
+                    key: `${edge.a}~${edge.b}`,
+                    className: 'dsh-pins-map-edge',
+                    x1: from.x + cx,
+                    y1: from.y + cy,
+                    x2: to.x + cx,
+                    y2: to.y + cy,
+                    strokeWidth: Math.min(3, 1 + (edge.weight - 1) * 0.6),
+                  },
+                  h('title', null, `由 ${edge.weight} 条总结连接`),
+                );
+              }),
+            ),
+            visible.map((node) => {
+              const position = layout.positions.get(node.id);
+              return h(
+                'div',
+                {
+                  key: node.id,
+                  className: 'dsh-pins-map-node',
+                  'data-current': node.id === sessionId ? '' : undefined,
+                  style: { left: position.x, top: position.y, width: layout.box.width, height: layout.box.height },
+                  title: `${node.title || node.id} · 固定 ${node.pinCount} 条`,
+                },
+                h('b', null, node.title || '未命名对话'),
+                h('span', null, `固定 ${node.pinCount} 条`),
+              );
+            }),
+          ),
+        ),
+      );
+    }
+
     /** The overlay modal: one saved summary, or a prompt waiting for a pasted answer. */
     function SummaryModal() {
       const [current, setCurrent] = React.useState(() => summaryUiState.current);
@@ -11684,6 +11920,23 @@ h(SettingHead, {
                   }, [props?.sessionId]);
                   return count > 0 ? `固定片段 · ${count}` : '固定片段';
                 },
+              ),
+            ),
+          );
+          // The map lives where the host keeps its own Session views: 「对话」「轨迹」and us. The
+          // slot is session-scoped, so the host hands the id to `inject`; the map uses it only to
+          // ring the conversation the user is currently reading.
+          own(
+            slots.inject('conversation.view', () =>
+              slots.register(
+                {
+                  name: 'conversation.view',
+                  id: 'pins-map',
+                  order: 20,
+                  label: '片段地图',
+                  inject: (sessionId) => ({ sessionId }),
+                },
+                (props) => h(Guard, { label: '片段地图' }, h(PinsMapView, { sessionId: props?.sessionId })),
               ),
             ),
           );
