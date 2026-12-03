@@ -1619,6 +1619,66 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Turn a merge plan into one stored pin.
+     *
+     * The plan only knows intervals; this reads the row's text over the union and rebuilds the
+     * fields that describe *this* passage rather than the old one: the raw quote, the block kind
+     * (a union that starts in a paragraph and ends in a list is prose), `partial`, and whether
+     * the cap cut it.
+     *
+     * @returns `{ record, absorbed, truncated }`, or null when the row or its text is no longer
+     *   readable — writing a passage the index cannot vouch for is worse than refusing.
+     */
+    function commitMerge(sessionId, plan, candidate) {
+      const row = findFlowRow(candidate?.flowKey);
+      if (!row) return null;
+      const index = cachedIndex(row);
+      const start = plan.union.start;
+      const end = plan.union.end;
+      const text = index.raw.slice(start, end);
+      if (text === '') return null;
+      const nodeAt = (offset) => index.nodes.find((entry) => offset >= entry.start && offset < entry.end)?.node ?? null;
+      const startNode = nodeAt(start);
+      const endNode = nodeAt(Math.max(start, end - 1)) ?? startNode;
+      const startElement = startNode?.parentElement ?? null;
+      const endElement = endNode?.parentElement ?? startElement;
+      const startKind = startElement ? blockKindOf(startElement) : 'prose';
+      const endKind = endElement ? blockKindOf(endElement) : startKind;
+      const block = startKind === endKind ? startKind : 'prose';
+      let partial = false;
+      try {
+        const blockElement = startElement?.closest?.('pre, p, li, blockquote, table, h1, h2, h3, h4, h5, h6') ?? startElement;
+        const whole = String(blockElement?.textContent ?? '').replace(/\s+/g, ' ').trim();
+        partial = whole !== '' && whole !== text.replace(/\s+/g, ' ').trim();
+      } catch {
+        partial = false;
+      }
+      const champion = plan.champion;
+      const anchor = {
+        ...champion.anchor,
+        sessionId: String(sessionId),
+        rawOffset: start,
+        rawLength: text.length,
+        rawQuote: text,
+        block,
+        lang: block === 'code' && startElement ? codeLanguageOf(startElement) : '',
+        partial,
+        truncated: plan.truncated === true,
+      };
+      // A legacy record may carry a stored `quote`; it has to describe the new raw text or the
+      // locator would search for words this record no longer holds.
+      if (typeof anchor.quote === 'string') anchor.quote = text.replace(/\s+/g, ' ');
+      const merged = store.merge(
+        sessionId,
+        champion.id,
+        { text, anchor, tags: plan.tags },
+        plan.absorbed.map((pin) => pin.id),
+      );
+      if (!merged) return null;
+      return { record: merged, absorbed: plan.absorbed.length, truncated: plan.truncated === true };
+    }
+
+    /**
      * Count passages that still overlap another passage.
      *
      * Only records filed before the rule existed can reach this: new writes are refused.
@@ -4323,34 +4383,49 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           if (action.type === 'pin' || action.type === 'tag') {
             let record = null;
             let tagAdded = null;
+            let merged = null;
             try {
               // Whether this passage is already pinned is an identity question, not a
               // distance question: a nearby pin in the same message is a different
               // passage, and treating it as the same one made a new selection attach its
               // tag to the previous pin. Only an exact passage matches.
               const existing = findExistingPin(store, target, current.anchor);
-              if (!existing) {
-                // Overlapping a filed passage is refused, not merged: two markers that
-                // intersect cannot be told apart in the transcript, and the same words twice
-                // would be filed twice. The blocking passage is revealed instead, so "no"
-                // still answers "where is the one I already have?".
-                const clash = findOverlappingPin(store.list(target), { ...current.anchor, sessionId: String(target) });
-                if (clash) {
+              if (existing) {
+                record = existing;
+              } else {
+                // Overlapping a filed passage is no longer refused: it merges. The plan decides
+                // the outcome, and every outcome is said out loud instead of guessed.
+                const plan = planMerge(store.list(target), { ...current.anchor, sessionId: String(target) });
+                if (plan.kind === 'refuse') {
                   dismissBar('这段和已固定的片段重叠');
                   say('这段和已固定的片段重叠，已在右侧标出那一条', 'info');
-                  PINS_EVENTS.dispatchEvent(new CustomEvent('chip-reveal', { detail: { pinId: clash.id } }));
+                  PINS_EVENTS.dispatchEvent(new CustomEvent('chip-reveal', { detail: { pinId: plan.blocked.id } }));
                   return;
                 }
+                if (plan.kind === 'contained') {
+                  dismissBar('已经固定在更长的片段里');
+                  say('这段已经包含在一条固定片段里了');
+                  PINS_EVENTS.dispatchEvent(new CustomEvent('chip-reveal', { detail: { pinId: plan.pin.id } }));
+                  return;
+                }
+                if (plan.kind === 'merge') {
+                  merged = commitMerge(target, plan, current.anchor);
+                  if (!merged) {
+                    dismissBar('原文在这几帧里变了');
+                    say('没能合并：原文刚刚变了，请重新选择这一段', 'error');
+                    return;
+                  }
+                  record = merged.record;
+                } else {
+                  record = store.add(target, {
+                    // `text` is the display form (line breaks kept); the normalized quote the
+                    // locator and search use is derived from `anchor.rawQuote` on read.
+                    text: current.text,
+                    tags: [],
+                    anchor: { ...current.anchor, sessionId: String(target) },
+                  });
+                }
               }
-              record =
-                existing ??
-                store.add(target, {
-                  // `text` is the display form (line breaks kept); the normalized quote the
-                  // locator and search use is derived from `anchor.rawQuote` on read.
-                  text: current.text,
-                  tags: [],
-                  anchor: { ...current.anchor, sessionId: String(target) },
-                });
               if (action.type === 'tag') {
                 // Adding never removes, so a repeat reports itself instead of
                 // silently detaching the label.
@@ -4381,6 +4456,17 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             // the badge fired on ordinary pins. The moment of capture is also the only
             // moment the number is useful: it is when the user decides whether to keep it.
             const cut = current.truncated === true ? `，超过 ${MAX_CHARS} 字只存了前 ${MAX_CHARS} 字` : '';
+            // A merge is a change to an existing passage, not a new pin: say what happened to it
+            // instead of reporting the session's total again.
+            if (merged) {
+              const absorbed = merged.absorbed > 0 ? `并入 ${merged.absorbed} 条固定后，` : '';
+              const note = merged.truncated ? `，超过 ${MAX_CHARS} 字只存了前 ${MAX_CHARS} 字` : '';
+              say(
+                `${absorbed}这一段现在是 ${record.text.length} 字${note}${panelProblem !== '' ? ` · ${panelProblem}` : ''}`,
+                panelProblem !== '' ? 'error' : 'info',
+              );
+              return;
+            }
             say(
               panelProblem !== ''
                 ? `已固定 ${count} 条${cut} · ${panelProblem}`
@@ -9269,11 +9355,13 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             if (detail.alsoPin === true && sessionId) {
               // Identity, not proximity: a different passage in the same message must get
               // its own pin instead of lending its tag to the previous one.
-              const existing = findExistingPin(store, sessionId, { ...(detail.anchor ?? {}), sessionId: String(sessionId) });
+              const sessionAnchor = { ...(detail.anchor ?? {}), sessionId: String(sessionId) };
+              const existing = findExistingPin(store, sessionId, sessionAnchor);
+              let record = existing ?? null;
               if (!existing) {
-                const clash = findOverlappingPin(store.list(sessionId), { ...(detail.anchor ?? {}), sessionId: String(sessionId) });
-                if (clash) {
-                  PINS_EVENTS.dispatchEvent(new CustomEvent('chip-reveal', { detail: { pinId: clash.id } }));
+                const plan = planMerge(store.list(sessionId), sessionAnchor);
+                if (plan.kind === 'refuse') {
+                  PINS_EVENTS.dispatchEvent(new CustomEvent('chip-reveal', { detail: { pinId: plan.blocked.id } }));
                   reply({
                     ok: false,
                     reason: 'overlap',
@@ -9281,22 +9369,27 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                   });
                   return;
                 }
+                if (plan.kind === 'contained') {
+                  // Already covered by a longer pin: the passage is pinned, so only the quote
+                  // remains — and a tag still has somewhere to go.
+                  record = plan.pin;
+                } else if (plan.kind === 'merge') {
+                  const merged = commitMerge(sessionId, plan, detail.anchor);
+                  if (!merged) {
+                    reply({ ok: false, reason: 'stale', message: '原文刚刚变了，没有合并：请重新选择这一段' });
+                    return;
+                  }
+                  record = merged.record;
+                } else {
+                  record = store.add(
+                    sessionId,
+                    { text: detail.text ?? '', tags: [], anchor: sessionAnchor },
+                    readSessionTitle(context, sessionId),
+                  );
+                }
               }
-              if (!existing) {
-                const record = store.add(
-                  sessionId,
-                  {
-                    text: detail.text ?? '',
-                    tags: [],
-                    anchor: { ...(detail.anchor ?? {}), sessionId: String(sessionId) },
-                  },
-                  readSessionTitle(context, sessionId),
-                );
-                if (detail.tag && record) store.addTag(sessionId, record.id, detail.tag);
-                scheduleMarkers(false);
-              } else if (detail.tag) {
-                store.addTag(sessionId, existing.id, detail.tag);
-              }
+              if (detail.tag && record) store.addTag(sessionId, record.id, detail.tag);
+              scheduleMarkers(false);
             }
             const origin = detail.origin || '';
             const markdown = buildQuote(detail.text ?? '', origin);
