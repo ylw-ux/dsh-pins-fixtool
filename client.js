@@ -1275,6 +1275,135 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Decide what pinning one selection does to the pins already filed in its row.
+     *
+     * Four outcomes, and the caller must show every one of them:
+     * - `same`      — this exact range is already filed (the bar offers "取消固定");
+     * - `contained` — the selection sits inside an existing pin and adds nothing;
+     * - `merge`     — it intersects one or more pins: they become one passage covering the union,
+     *                  keeping the earliest pin's id and `pinnedAt` and the union of their tags;
+     * - `refuse`    — a record without a raw interval also overlaps. Merging would need an interval
+     *                  it never recorded, so the old "already overlaps" refusal stands.
+     *
+     * Touching ends do not merge: two passages that meet exactly are two passages. Everything is
+     * compared in raw text when both sides have it (the space the marks are painted in) and in
+     * collapsed text otherwise — never one against the other.
+     *
+     * Pure: no DOM, no storage, no text slicing. The caller slices the row between
+     * `union.start` and `union.end` (at most `options.maxChars`) and writes the merged pin.
+     *
+     * @param pins - the session's pins.
+     * @param candidate - the new selection's anchor; `candidate.tags` are the tags about to be set.
+     * @param options.maxChars - cap for the merged passage (default `MAX_CHARS`).
+     * @returns `{ kind }` plus, for `merge`: `champion` (survivor), `absorbed` (pins to delete,
+     *   champion excluded), `union` (raw interval), `truncated`, `tags`.
+     */
+    function planMerge(pins, candidate, options) {
+      const limit = Number.isFinite(options?.maxChars) && options.maxChars > 0 ? options.maxChars : MAX_CHARS;
+      const row = String(candidate?.flowKey ?? '');
+      const node = String(candidate?.node ?? row);
+      const mineRaw = rawInterval(candidate);
+      const mineQuote = quoteInterval(candidate);
+      if (row === '') return { kind: 'none' };
+      if (!mineRaw && !mineQuote) return { kind: 'none' };
+      const related = [];
+      for (const pin of pins ?? []) {
+        const value = pin?.anchor;
+        if (!value || String(value.flowKey ?? '') !== row) continue;
+        if (String(value.node ?? value.flowKey ?? '') !== node) continue;
+        related.push(pin);
+      }
+      const sameRange = (left, right) => {
+        const a = rawInterval(left);
+        const b = rawInterval(right);
+        if (a && b) return a.start === b.start && a.end === b.end;
+        if (a || b) return false;
+        const quote = anchorQuote(left);
+        return quote !== '' && quote === anchorQuote(right);
+      };
+      for (const pin of related) {
+        if (sameRange(pin.anchor, candidate)) return { kind: 'same', pin };
+      }
+      const mergeable = [];
+      const blocked = [];
+      for (const pin of related) {
+        const theirsRaw = rawInterval(pin.anchor);
+        if (mineRaw && theirsRaw) {
+          if (intervalsIntersect(mineRaw, theirsRaw)) mergeable.push(pin);
+          continue;
+        }
+        // Mixed spaces cannot be merged: fall back to the collapsed interval only to decide
+        // whether the old refusal applies.
+        const mine = quoteInterval(candidate);
+        const theirs = quoteInterval(pin.anchor);
+        if (mine && theirs && intervalsIntersect(mine, theirs)) blocked.push(pin);
+      }
+      if (mergeable.length === 0) {
+        return blocked.length > 0 ? { kind: 'refuse', blocked: blocked[0] } : { kind: 'none' };
+      }
+      const absorbed = [...mergeable];
+      let start = Math.min(mineRaw.start, ...absorbed.map((pin) => rawInterval(pin.anchor).start));
+      let end = Math.max(mineRaw.end, ...absorbed.map((pin) => rawInterval(pin.anchor).end));
+      // Transitive closure: the growing union can reach a pin the selection never touched.
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const pin of related) {
+          if (absorbed.includes(pin)) continue;
+          const span = rawInterval(pin.anchor);
+          if (!span) continue;
+          if (span.start < end && start < span.end) {
+            absorbed.push(pin);
+            start = Math.min(start, span.start);
+            end = Math.max(end, span.end);
+            changed = true;
+          }
+        }
+      }
+      if (blocked.length > 0) return { kind: 'refuse', blocked: blocked[0] };
+      const champion = [...absorbed].sort((left, right) => {
+        const byTime = (Number(left.pinnedAt) || 0) - (Number(right.pinnedAt) || 0);
+        if (byTime !== 0) return byTime;
+        return String(left.id) < String(right.id) ? -1 : 1;
+      })[0];
+      const championSpan = rawInterval(champion.anchor);
+      const tags = [];
+      const seen = new Set();
+      const addTag = (tag) => {
+        const name = normalizeTag(tag);
+        if (name === '' || seen.has(name)) return;
+        seen.add(name);
+        tags.push(name);
+      };
+      for (const pin of absorbed) for (const tag of Array.isArray(pin.tags) ? pin.tags : []) addTag(tag);
+      for (const tag of Array.isArray(candidate.tags) ? candidate.tags : []) addTag(tag);
+      const union = { start, end };
+      const truncated = union.end - union.start > limit;
+      if (truncated) union.end = union.start + limit;
+      const championTags = Array.isArray(champion.tags) ? champion.tags : [];
+      const sameTags = tags.length === championTags.length && tags.every((tag) => championTags.includes(tag));
+      // The selection is exactly the champion's own interval and brings no new tag: nothing to do.
+      if (
+        absorbed.length === 1 &&
+        !truncated &&
+        championSpan &&
+        championSpan.start === union.start &&
+        championSpan.end === union.end &&
+        sameTags
+      ) {
+        return { kind: 'contained', pin: champion };
+      }
+      return {
+        kind: 'merge',
+        champion,
+        absorbed: absorbed.filter((pin) => pin !== champion),
+        union,
+        truncated,
+        tags,
+      };
+    }
+
+    /**
      * Whether two pins address the same passage.
      *
      * A passage is identified by its message *and* its text: one message may hold many
