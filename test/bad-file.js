@@ -81,6 +81,8 @@ rejected('格式不符 → format', JSON.stringify({ format: 'other', version: 1
 rejected('版本过低 → version', JSON.stringify(file({ version: 0 })), 'version');
 rejected('版本过高 → version', JSON.stringify(file({ version: 99 })), 'version');
 rejected('版本不是数字 → version', JSON.stringify(file({ version: 'abc' })), 'version');
+rejected('版本是布尔 → version（Number(true) 不再是 1）', JSON.stringify(file({ version: true })), 'version');
+rejected('版本是小数 → version', JSON.stringify(file({ version: 1.5 })), 'version');
 {
   const big = `{"format":"${api.BACKUP_FORMAT}","version":1,"pad":"${'x'.repeat(api.BACKUP_MAX_BYTES)}"}`;
   rejected('超过 20 MB → too-big（未解析）', big, 'too-big');
@@ -175,6 +177,28 @@ rejected('版本不是数字 → version', JSON.stringify(file({ version: 'abc' 
   suite.check('order 过滤非字符串', result.ok && result.backup.data.order.join(',') === 's1');
   suite.check('sort 回落到默认', result.ok && result.backup.data.sort === 'context-asc');
   suite.check('偏好里的非法值变成 null 或默认', result.ok && result.backup.preferences.mode === 'session' && result.backup.preferences.barMode === null && result.backup.preferences.hover === null);
+}
+
+// 5.1 数值只收非负整数，布尔与字符串不算数字（F-24）
+{
+  const result = api.parseBackup(
+    JSON.stringify(
+      file({
+        data: {
+          sessions: { s1: { pins: [{ id: 'p', text: 't', anchor: { flowKey: 'f', quote: 'q', offset: -3, rawOffset: 1.5, rawLength: 2.5, turn: -1 } }] } },
+          msgOrder: { ok: 3, neg: -1, frac: 1.5, bool: true, str: '4' },
+        },
+      }),
+    ),
+  );
+  const pin = result.ok ? result.backup.data.sessions.s1.pins[0] : null;
+  suite.check(
+    '负数/小数/布尔偏移被丢弃',
+    pin && !('offset' in pin.anchor) && !('turn' in pin.anchor) && !('rawOffset' in pin.anchor) && !('rawLength' in pin.anchor),
+    JSON.stringify(pin?.anchor),
+  );
+  suite.check('msgOrder 只留非负整数', result.ok && Object.keys(result.backup.data.msgOrder).join(',') === 'ok', JSON.stringify(result.ok ? result.backup.data.msgOrder : ''));
+  suite.check('msgOrder 非法值计入无效', result.ok && result.stats.invalidRecords === 4, String(result.ok ? result.stats.invalidRecords : ''));
 }
 
 // 6. 空文件仍然合法（只是没内容）

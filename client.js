@@ -1976,9 +1976,13 @@ window.__ModuleLoader__.load({
      * believing a refresh is still pending.
      */
     function scheduleMarkers(immediate) {
-      if (markerState.refreshSoon === true) return;
-      markerState.refreshSoon = immediate === true;
-      if (markerState.refreshTimer !== null) return;
+      const urgent = immediate === true;
+      // Coalescing only applies to ordinary requests. An immediate one used to return early when a
+      // 120ms timer was already pending, which swallowed exactly the redraw the watcher asked for
+      // because the user is looking at it.
+      if (!urgent && (markerState.refreshSoon === true || markerState.refreshTimer !== null)) return;
+      if (markerState.refreshTimer !== null) window.clearTimeout(markerState.refreshTimer);
+      markerState.refreshSoon = urgent;
       markerState.refreshTimer = window.setTimeout(() => {
         markerState.refreshTimer = null;
         markerState.refreshSoon = false;
@@ -1987,7 +1991,7 @@ window.__ModuleLoader__.load({
         } catch (error) {
           console.error('[dsh-pins] 标记刷新失败，下次 DOM 变化时会重试', error);
         }
-      }, immediate === true ? 0 : 120);
+      }, urgent ? 0 : 120);
     }
 
     function setMarkedSession(sessionId) {
@@ -2558,19 +2562,6 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Scroll a pinned passage back into view and mark it.
-     *
-     * The passage — not its message — is what gets centred. One message may hold
-     * several pins, and centring the message would send every one of them to the
-     * same middling position and leave the user hunting for the words they clicked.
-     * When the passage cannot be located, the message is centred instead, which is
-     * still the honest answer.
-     *
-     * @returns `'exact'` when the quote was re-anchored inside the message,
-     *   `'message'` when only the message could be located, `'missing'` when the
-     *   message is not in the loaded window.
-     */
-    /**
      * Open the host's folded ancestors of one node.
      *
      * Folding sets hidden="until-found" and the host listens for `beforematch` on that element
@@ -2597,6 +2588,47 @@ window.__ModuleLoader__.load({
       return found;
     }
 
+    /** Bumped by every jump, and by any user gesture that means "I moved on". */
+    let jumpGeneration = 0;
+
+    /**
+     * Stop an in-flight jump retry chain when the user takes over.
+     *
+     * Paging history and searching for the row takes frames; scrolling or typing during that time
+     * means the user is no longer waiting for this jump. The wheel/touch/key events are for the
+     * user only — a scroll we cause ourselves happens after the chain has already finished.
+     *
+     * @returns a function that removes the listeners.
+     */
+    function armJumpCancel(generation) {
+      const cleanup = () => {
+        window.removeEventListener('wheel', cancel);
+        window.removeEventListener('touchmove', cancel);
+        window.removeEventListener('keydown', cancel);
+      };
+      function cancel() {
+        if (generation === jumpGeneration) jumpGeneration += 1;
+        cleanup();
+      }
+      window.addEventListener('wheel', cancel, { passive: true });
+      window.addEventListener('touchmove', cancel, { passive: true });
+      window.addEventListener('keydown', cancel);
+      return cleanup;
+    }
+
+    /**
+     * Scroll a pinned passage back into view and mark it.
+     *
+     * The passage — not its message — is what gets centred. One message may hold
+     * several pins, and centring the message would send every one of them to the
+     * same middling position and leave the user hunting for the words they clicked.
+     * When the passage cannot be located, the message is centred instead, which is
+     * still the honest answer.
+     *
+     * @returns `'exact'` when the quote was re-anchored inside the message,
+     *   `'message'` when only the message could be located, `'missing'` when the
+     *   message is not in the loaded window.
+     */
     function jumpToPin(pin, context) {
       clearPulse();
       const flowKey = pin?.anchor?.flowKey;
@@ -2614,18 +2646,33 @@ window.__ModuleLoader__.load({
         // Not mounted: it may be below the loaded window (history paginates
         // upwards) or inside a collapsed process disclosure. Page once and try
         // again on the next frames rather than reporting failure immediately.
+        const generation = ++jumpGeneration;
+        const stopWatching = armJumpCancel(generation);
         void pageHistoryFor(pin, context).then((paged) => {
-          if (!paged) return;
+          if (!paged || generation !== jumpGeneration) {
+            stopWatching();
+            return;
+          }
           let frames = 0;
           const retry = () => {
+            if (generation !== jumpGeneration) {
+              stopWatching();
+              return;
+            }
             frames += 1;
             const late = resolveRow(pin, { includeHidden: true }).row;
             if (late) {
+              stopWatching();
               const lateLocated = locateQuote(late, pin);
-              scrollToRange(lateLocated.range) || scrollToRow(late);
+              if (lateLocated.range && scrollToRange(lateLocated.range)) flashRange(lateLocated.range);
+              else scrollToRow(late);
+              // A retry that succeeds is still a jump the user asked for: mark it like one.
+              late.setAttribute('data-dsh-pins-flash', '');
+              window.setTimeout(() => late.removeAttribute('data-dsh-pins-flash'), 2000);
               return;
             }
             if (frames < 120) window.requestAnimationFrame(retry);
+            else stopWatching();
           };
           window.requestAnimationFrame(retry);
         });
@@ -5023,8 +5070,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     }
 
     function backupNumber(value, fallback) {
-      const number = Number(value);
-      return Number.isFinite(number) ? number : fallback;
+      // Only real numbers. `Number(true)` is 1 and `Number('12')` is 12, which turned hand-edited
+      // booleans and strings into plausible values — a `version: true` file parsed as version 1.
+      return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
     }
 
     /** A string field, capped. Numbers and objects read as "absent", never as text. */
@@ -5063,7 +5111,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         if (raw === undefined || raw === null) continue;
         if (BACKUP_ANCHOR_NUMBERS.has(field)) {
           const number = backupNumber(raw, null);
-          if (number !== null) anchor[field] = number;
+          // These are counts: a negative or fractional value can only come from a hand-edited
+          // file, and keeping it would poison every interval computed from it.
+          if (number !== null && Number.isInteger(number) && number >= 0) anchor[field] = number;
           continue;
         }
         if (BACKUP_ANCHOR_FLAGS.has(field)) {
@@ -5260,7 +5310,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, reason: 'shape', message: '文件内容不是一个对象' };
       if (raw.format !== BACKUP_FORMAT) return { ok: false, reason: 'format', message: '这不是固定片段的备份文件（format 不符）' };
       const version = backupNumber(raw.version, 0);
-      if (version < 1 || version > BACKUP_VERSION) {
+      if (!Number.isInteger(version) || version < 1 || version > BACKUP_VERSION) {
         return { ok: false, reason: 'version', message: `备份版本 ${String(raw.version)} 不受支持：本版本只能读到 ${BACKUP_VERSION}` };
       }
 
@@ -5305,7 +5355,12 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const sourceOrder = backupObject(data.msgOrder) ? data.msgOrder : {};
       for (const [key, value] of Object.entries(sourceOrder)) {
         const number = backupNumber(value, null);
-        if (number !== null) msgOrder[key] = number;
+        if (number !== null && Number.isInteger(number) && number >= 0) {
+          msgOrder[key] = number;
+        } else {
+          // A negative or fractional high-water mark would move message order backwards.
+          truncated.invalid += 1;
+        }
       }
 
       const summaries = [];
@@ -5698,7 +5753,18 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         storage.setItem(STABLE_ORDER_KEY, JSON.stringify(nextOrder));
         // Summaries are appended, never replaced: an import may add assets but must not drop
         // the ones this machine already holds.
-        const summaryItems = [...(plan.summaryAdd ?? []), ...summaryStore.items()];
+        // This machine's summaries are never trimmed to make room: the import may only add, and
+        // the storage cap is enforced by dropping the tail on read, so putting local records last
+        // would have silently deleted the oldest ones. The cap falls on the imported extras.
+        const incomingSummaries = Array.isArray(plan.summaryAdd) ? plan.summaryAdd : [];
+        const localSummaries = summaryStore.items();
+        const summaryRoom = Math.max(0, MAX_SUMMARIES - localSummaries.length);
+        const acceptedSummaries = incomingSummaries.slice(0, summaryRoom);
+        const summariesDropped = incomingSummaries.length - acceptedSummaries.length;
+        const summaryItems = [...acceptedSummaries, ...localSummaries];
+        if (summariesDropped > 0) {
+          console.warn('[dsh-pins] 总结已达上限，导入时放不下', { dropped: summariesDropped, cap: MAX_SUMMARIES });
+        }
         storage.setItem(SUMMARIES_KEY, JSON.stringify({ version: SUMMARIES_VERSION, items: summaryItems }));
         const modelState = readModelsState();
         // Keep this machine's selection. Only a machine with no models at all adopts the file's,
@@ -5742,7 +5808,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         // pins, so the next pass must rebuild instead of reusing the located cache.
         markerState.located.clear();
         scheduleMarkers(false);
-        return { ok: true, ...counts };
+        return { ok: true, ...counts, summariesAdded: acceptedSummaries.length, summariesDropped };
       } catch (error) {
         console.error('[dsh-pins] 导入失败，开始回滚', error);
         let restored = true;
@@ -10268,7 +10334,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           `覆盖 ${result.overwritten} 条`,
           `标签并集 ${result.tagsMerged} 条`,
           `跳过重复 ${plan.duplicates} 条`,
-          plan.summaryAdd.length > 0 ? `总结 ${plan.summaryAdd.length} 条` : '',
+          result.summariesAdded > 0 ? `总结 ${result.summariesAdded} 条` : '',
+          result.summariesDropped > 0 ? `总结放不下 ${result.summariesDropped} 条` : '',
           plan.modelAdd.length > 0 ? `模型 ${plan.modelAdd.length} 个` : '',
         ]
           .filter(Boolean)
@@ -10281,7 +10348,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           source: pending.fileName,
           // The denominator: without it, "added 5" cannot be read against the file's size.
           file: { sessions: pending.stats.sessions, pins: pending.stats.pins },
-          summaries: { added: plan.summaryAdd.length, duplicates: plan.summaryDuplicates, conflicts: plan.summaryConflicts },
+          summaries: { added: result.summariesAdded, dropped: result.summariesDropped, duplicates: plan.summaryDuplicates, conflicts: plan.summaryConflicts },
           models: { added: plan.modelAdd.length, duplicates: plan.modelDuplicates },
           stats: {
             added: result.added,

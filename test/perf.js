@@ -39,8 +39,13 @@ check('指针层受开关门控（不排帧）', /if \(!pinHoverOn\) return;/.te
 check('微小移动不重新排帧', /Math\.abs\(previous\.clientX - event\.clientX\) < 2/.test(src));
 check('指针路径只在有标记时工作', /markerState\.ranges\.size === 0/.test(src));
 
-// 6) 绘制节流：非立即的重绘走 120ms 合并
-check('非立即重绘有合并延迟', /immediate === true \? 0 : 120/.test(src));
+// 6) 绘制节流：非立即的重绘走 120ms 合并，立即的抢占计时器（F-22）
+check('非立即重绘有合并延迟', /urgent \? 0 : 120/.test(src));
+check(
+  '立即重绘不被合并计时器吞掉',
+  /if \(!urgent && \(markerState\.refreshSoon === true \|\| markerState\.refreshTimer !== null\)\) return;/.test(src) &&
+    /if \(markerState\.refreshTimer !== null\) window\.clearTimeout\(markerState\.refreshTimer\);/.test(src),
+);
 
 // 7) 划选读取：按帧合并 + 拖动期间跳过
 check('选区读取按帧合并', /if \(readFrame === 0\) readFrame = window\.requestAnimationFrame\(readNow\)/.test(src));
