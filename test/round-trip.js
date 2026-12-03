@@ -185,6 +185,35 @@ function makeFile(pins, extra = {}) {
   suite.check('截断计入统计', result.ok && result.stats.truncatedText === 1);
 }
 
+// 7. 截断判定落在同一个字符串上（F-15 / F-17）
+{
+  const exact = makePin('exact');
+  exact.anchor.truncated = false;
+  const parsed = api.parseBackup(JSON.stringify(makeFile([exact])));
+  const pin = parsed.ok ? parsed.backup.data.sessions.s1.pins[0] : null;
+  suite.check('truncated: false 在往返里保留（不被当成"没写"）', pin?.anchor?.truncated === false, JSON.stringify(pin?.anchor?.truncated));
+}
+{
+  const long = makePin('cut');
+  long.text = 'x'.repeat(api.BACKUP_MAX_TEXT + 50);
+  long.anchor.rawQuote = 'y'.repeat(api.BACKUP_MAX_TEXT + 50);
+  long.anchor.rawLength = long.anchor.rawQuote.length;
+  const parsed = api.parseBackup(JSON.stringify(makeFile([long])));
+  const pin = parsed.ok ? parsed.backup.data.sessions.s1.pins[0] : null;
+  suite.check(
+    '导入超长记录：text 与 rawQuote 截到同一上限',
+    pin && pin.text.length === api.BACKUP_MAX_TEXT && pin.anchor.rawQuote.length === api.BACKUP_MAX_TEXT,
+    pin ? `${pin.text.length}/${pin.anchor.rawQuote.length}` : 'no pin',
+  );
+  suite.check('导入超长记录：rawLength 跟着缩短', pin && pin.anchor.rawLength === api.BACKUP_MAX_TEXT, String(pin?.anchor?.rawLength));
+  suite.check('导入超长记录：标上 truncated', pin && pin.anchor.truncated === true);
+  suite.check(
+    '导入超长记录：quote 从截后的原文重新推导',
+    pin && pin.anchor.quote === pin.anchor.rawQuote.replace(/\s+/g, ' '),
+    pin ? JSON.stringify(pin.anchor.quote).slice(0, 60) : '',
+  );
+}
+
 suite.end();
 
 

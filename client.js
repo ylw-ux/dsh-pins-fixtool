@@ -353,8 +353,8 @@ window.__ModuleLoader__.load({
     /**
      * Whether the card should say that a pin's stored text was cut.
      *
-     * New records answer exactly: `anchor.truncated === true` is written only when the
-     * selection really was cut, and its absence means the whole selection is stored.
+     * New records answer exactly: `anchor.truncated` is written either way, so it is true
+     * only when the selection really was cut and false only when the whole selection is stored.
      * Records made before that flag existed cannot answer, so exactly-at-the-old-cap is
      * treated as cut — that is what the 600 cap did to them.
      *
@@ -1111,7 +1111,10 @@ window.__ModuleLoader__.load({
       const targetKey = target?.getAttribute('data-chat-flow-key') ?? target?.getAttribute('data-chat-node-key');
       if (!sourceKey || sourceKey !== targetKey) return { ok: false, reason: 'multi' };
 
-      const truncated = text.length > MAX_CHARS;
+      // Measure the raw selection, not the normalized one: a deeply indented code block
+      // collapses to a short `text` while the stored raw quote (the shadow's string) can be far
+      // longer. Deciding on one string and cutting another is how the cap ended up lying.
+      const truncated = rawText.length > MAX_CHARS;
       // Cut the raw selection first; the normalized locator quote is derived from it on read
       // (`anchorQuote`), never stored twice.
       const rawQuote = truncated ? rawText.slice(0, MAX_CHARS) : rawText;
@@ -1173,9 +1176,9 @@ window.__ModuleLoader__.load({
           block: singleBlock,
           lang: singleBlock === 'code' ? codeLanguageOf(startElement) : '',
           partial,
-          // Written only when it happened: absence is a fact too ("the whole selection is
-          // stored"), and it keeps ordinary records from carrying a field that says nothing.
-          ...(truncated ? { truncated: true } : {}),
+          // Always written: "not truncated" is a fact worth persisting too. Omitting it made the
+          // question unanswerable for new records and forced a length heuristic onto them.
+          truncated,
         },
         text: rawQuote,
         truncated,
@@ -5064,7 +5067,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           continue;
         }
         if (BACKUP_ANCHOR_FLAGS.has(field)) {
-          if (raw === true) anchor[field] = true;
+          // Both values are facts. Dropping `false` made a restored 「未截断」 record fall back to
+          // the legacy length heuristic, which mislabels a passage that is exactly 600 characters.
+          if (raw === true || raw === false) anchor[field] = raw;
           continue;
         }
         const text = backupString(raw, field === 'quote' || field === 'rawQuote' ? 0 : 400);
@@ -5092,17 +5097,26 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const rawText = backupString(value.text, 0);
       const text = rawText === '' ? anchorQuote(anchor) : rawText;
       const cut = text.length > BACKUP_MAX_TEXT;
-      return {
-        ok: true,
-        truncated: cut,
-        pin: {
-          id,
-          text: cut ? text.slice(0, BACKUP_MAX_TEXT) : text,
-          tags: backupTags(value.tags),
-          pinnedAt: backupNumber(value.pinnedAt, 0),
-          anchor,
-        },
+      const pin = {
+        id,
+        text: cut ? text.slice(0, BACKUP_MAX_TEXT) : text,
+        tags: backupTags(value.tags),
+        pinnedAt: backupNumber(value.pinnedAt, 0),
+        anchor,
       };
+      let rawCut = false;
+      if (typeof anchor.rawQuote === 'string' && anchor.rawQuote.length > BACKUP_MAX_TEXT) {
+        // The card, the painted range and "copy" all describe the same passage; shortening only
+        // `text` left the anchor's raw quote longer, so the three disagreed after an import.
+        const rawQuote = anchor.rawQuote.slice(0, BACKUP_MAX_TEXT);
+        pin.anchor = { ...anchor, rawQuote, rawLength: rawQuote.length };
+        // A stored `quote` described the longer passage; re-derive it from what is actually kept
+        // so the locator searches for text this record still holds.
+        if (typeof pin.anchor.quote === 'string') pin.anchor.quote = rawQuote.replace(/\s+/g, ' ');
+        rawCut = true;
+      }
+      if (cut || rawCut) pin.anchor = { ...pin.anchor, truncated: true };
+      return { ok: true, truncated: cut || rawCut, pin };
     }
 
     /** One session entry, copied the same way. */
