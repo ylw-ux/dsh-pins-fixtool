@@ -1007,6 +1007,41 @@ window.__ModuleLoader__.load({
           api.lastPersisted = commit();
         },
         /**
+         * Replace several pins with one, in a single commit.
+         *
+         * A merge rewrites one record and deletes its neighbours. Going through `update` then
+         * `remove` would write storage twice, and a failure in the middle would leave the list
+         * half-merged: the survivor extended, its neighbours still there — two overlapping
+         * passages, which is exactly the state the merge was meant to remove.
+         *
+         * @param sessionId - the Session.
+         * @param survivorId - the pin that keeps its id and `pinnedAt`.
+         * @param merged - fields to write onto the survivor (`text`, `anchor`, `tags`);
+         *   `id` and `pinnedAt` are ignored on purpose.
+         * @param absorbedIds - ids to drop after the survivor is updated; the survivor is ignored.
+         * @returns the updated survivor, or null when it no longer exists.
+         */
+        merge(sessionId, survivorId, merged, absorbedIds) {
+          const entry = sessionOf(sessionId, false);
+          if (!entry) return null;
+          const survivor = entry.pins.find((pin) => pin.id === survivorId);
+          if (!survivor) return null;
+          const patch = { ...(merged ?? {}) };
+          delete patch.id;
+          delete patch.pinnedAt;
+          Object.assign(survivor, patch);
+          const drop = new Set((absorbedIds ?? []).filter((id) => id !== survivorId));
+          if (drop.size > 0) {
+            entry.pins = entry.pins.filter((pin) => !drop.has(pin.id));
+            if (Array.isArray(entry.order)) entry.order = entry.order.filter((each) => !drop.has(each));
+          }
+          entry.updatedAt = Date.now();
+          api.lastPersisted = commit();
+          // The survivor changed shape: flash it like a fresh pin, so the merge is visible.
+          noteNewPin(survivor);
+          return survivor;
+        },
+        /**
          * Add a tag to one pin.
          *
          * Adding is deliberately not a toggle: an input that removes a label when you

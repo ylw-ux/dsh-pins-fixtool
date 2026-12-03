@@ -33,6 +33,7 @@ const steps = [
   { title: '浮条模式接线', args: ['test/bar-mode.js'] },
   { title: '重叠判定', args: ['test/overlap.js'] },
   { title: '合并固定的计划', args: ['test/merge-plan.js'] },
+  { title: '合并固定：写入层', args: ['test/store-merge.js'] },
   { title: '文本投影一致性', args: ['test/anchor-projection.js'] },
   { title: '性能不变量', args: ['test/perf.js'] },
 ];
