@@ -8259,6 +8259,151 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     }
 
     /**
+     * The conversation map: one node per conversation that has pins, edges only where a summary
+     * actually joins two of them.
+     *
+     * No weak links. Two conversations are connected when the same summary cites passages from
+     * both — a relation the user created on purpose and the only one the stored data can vouch
+     * for. A summary spanning more than `maxSessionsPerSummary` conversations is counted instead
+     * of drawn: C(k,2) edges from one long summary would drown the map.
+     *
+     * @param summaries - `summaryStore.items()`.
+     * @param sessions - `[{ id, title, pins, updatedAt }]`.
+     * @returns `{ nodes, edges, oversized }`; nodes keep the input order, edges sort by (a, b).
+     */
+    function buildConversationGraph(summaries, sessions, options) {
+      const limit =
+        Number.isFinite(options?.maxSessionsPerSummary) && options.maxSessionsPerSummary >= 2
+          ? options.maxSessionsPerSummary
+          : 6;
+      const nodes = [];
+      const byId = new Map();
+      for (const session of sessions ?? []) {
+        const id = String(session?.id ?? '');
+        if (id === '') continue;
+        const pins = Array.isArray(session.pins) ? session.pins : [];
+        if (pins.length === 0) continue;
+        const node = {
+          id,
+          title: typeof session.title === 'string' ? session.title.trim() : '',
+          pinCount: pins.length,
+          updatedAt: Number(session.updatedAt) || 0,
+        };
+        nodes.push(node);
+        byId.set(id, node);
+      }
+      const pairs = new Map();
+      let oversized = 0;
+      for (const summary of summaries ?? []) {
+        const ids = [];
+        const seen = new Set();
+        for (const source of Array.isArray(summary?.sources) ? summary.sources : []) {
+          const id = String(source?.sessionId ?? '');
+          if (id === '') continue;
+          const node = byId.get(id);
+          // A conversation with no pins is not on the map; a summary citing it links nothing.
+          if (!node) continue;
+          if (node.title === '' && typeof source.sessionTitle === 'string' && source.sessionTitle.trim() !== '') {
+            node.title = source.sessionTitle.trim();
+          }
+          if (seen.has(id)) continue;
+          seen.add(id);
+          ids.push(id);
+        }
+        if (ids.length < 2) continue;
+        if (ids.length > limit) {
+          oversized += 1;
+          continue;
+        }
+        ids.sort();
+        for (let left = 0; left < ids.length; left += 1) {
+          for (let right = left + 1; right < ids.length; right += 1) {
+            const key = `${ids[left]}\u0000${ids[right]}`;
+            const edge = pairs.get(key);
+            if (edge) edge.weight += 1;
+            else pairs.set(key, { a: ids[left], b: ids[right], weight: 1 });
+          }
+        }
+      }
+      const edges = [...pairs.values()].sort((left, right) =>
+        left.a !== right.a ? (left.a < right.a ? -1 : 1) : left.b < right.b ? -1 : left.b > right.b ? 1 : 0,
+      );
+      return { nodes, edges, oversized };
+    }
+
+    /**
+     * One conversation's pin graph: nodes are its pins, edges are shared tags.
+     *
+     * Only tags used `frequentTag` times or fewer are drawn as edges. Above that a tag becomes a
+     * colour plus a legend entry: one tag on twenty pins is 190 edges, which hides the structure
+     * it was supposed to show. Frequency is counted **inside this conversation only** — a tag
+     * shared with another conversation does not reach into this graph.
+     *
+     * @param pins - `store.list(sessionId)`.
+     * @returns `{ nodes, edges, legend }`; `legend` lists the tags too frequent to link.
+     */
+    function buildSessionPinGraph(pins, options) {
+      const frequent = Number.isFinite(options?.frequentTag) && options.frequentTag >= 2 ? options.frequentTag : 5;
+      const nodes = [];
+      const tagCount = new Map();
+      for (const pin of pins ?? []) {
+        if (!pin || typeof pin.id !== 'string' || pin.id === '') continue;
+        const tags = [];
+        const seen = new Set();
+        for (const tag of Array.isArray(pin.tags) ? pin.tags : []) {
+          const name = normalizeTag(tag);
+          if (name === '' || seen.has(name)) continue;
+          seen.add(name);
+          tags.push(name);
+          tagCount.set(name, (tagCount.get(name) ?? 0) + 1);
+        }
+        nodes.push({
+          id: pin.id,
+          tags,
+          text: typeof pin.text === 'string' ? pin.text : '',
+          pinnedAt: Number(pin.pinnedAt) || 0,
+          turn: Number(pin.anchor?.turn) || 0,
+          block: typeof pin.anchor?.block === 'string' && pin.anchor.block !== '' ? pin.anchor.block : 'prose',
+        });
+      }
+      const legend = [];
+      const linkable = new Set();
+      for (const [tag, count] of tagCount) {
+        if (count > frequent) legend.push({ tag, count });
+        else linkable.add(tag);
+      }
+      legend.sort((left, right) => (left.tag < right.tag ? -1 : left.tag > right.tag ? 1 : 0));
+      const byTag = new Map();
+      for (const node of nodes) {
+        for (const tag of node.tags) {
+          if (!linkable.has(tag)) continue;
+          const list = byTag.get(tag);
+          if (list) list.push(node.id);
+          else byTag.set(tag, [node.id]);
+        }
+      }
+      const pairs = new Map();
+      for (const [tag, ids] of byTag) {
+        if (ids.length < 2) continue;
+        for (let left = 0; left < ids.length; left += 1) {
+          for (let right = left + 1; right < ids.length; right += 1) {
+            const a = ids[left] < ids[right] ? ids[left] : ids[right];
+            const b = ids[left] < ids[right] ? ids[right] : ids[left];
+            const key = `${a}\u0000${b}`;
+            const edge = pairs.get(key);
+            if (edge) edge.tags.push(tag);
+            else pairs.set(key, { a, tags: [tag], b });
+          }
+        }
+      }
+      const edges = [...pairs.values()].sort((left, right) =>
+        left.a !== right.a ? (left.a < right.a ? -1 : 1) : left.b < right.b ? -1 : left.b > right.b ? 1 : 0,
+      );
+      for (const edge of edges) edge.tags.sort();
+      return { nodes, edges, legend };
+    }
+
+    /**
      * One summary's ego graph: the summary in the middle, its conversations around it, and the
      * passages around each conversation.
      *
