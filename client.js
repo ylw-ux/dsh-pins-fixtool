@@ -3780,10 +3780,25 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 key: 'pin',
                 type: 'button',
                 'data-primary': '',
-                title: state.truncated ? `超过 ${MAX_CHARS} 字，固定前 ${MAX_CHARS} 字` : '固定这段文字到右侧栏',
+                title:
+                  state.relation === 'merge'
+                    ? '与已固定的片段重叠：固定后并成一段，不会新增第二条'
+                    : state.relation === 'contained'
+                      ? '这段已经在一条固定片段里了；点击会标出那一条'
+                      : state.relation === 'refuse'
+                        ? '与一条没有原始区间的旧片段重叠：需要先取消那一条'
+                        : state.truncated
+                          ? `超过 ${MAX_CHARS} 字，固定前 ${MAX_CHARS} 字`
+                          : '固定这段文字到右侧栏',
                 onClick: () => runAction((tag) => (tag === undefined ? { type: 'pin' } : { type: 'tag', tag })),
               },
-              '固定',
+              state.relation === 'merge'
+                ? '并入固定'
+                : state.relation === 'contained'
+                  ? '已包含'
+                  : state.relation === 'refuse'
+                    ? '重叠'
+                    : '固定',
             ),
       );
 
@@ -4288,12 +4303,20 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             }
             const rect = range.getBoundingClientRect();
             const target = liveSession();
+            const pinned = target ? Boolean(findExistingPin(store, target, anchor.anchor)) : false;
+            // Say what the click will do before it happens: a merge is a change to an existing
+            // passage, and discovering that only from the result notice is too late.
+            const relation =
+              target && !pinned
+                ? planMerge(store.list(target), { ...anchor.anchor, sessionId: String(target) }).kind
+                : 'none';
             setState({
               anchor: anchor.anchor,
               text: anchor.text,
               truncated: anchor.truncated,
               rect: { top: rect.top, bottom: rect.bottom, left: rect.left, width: Math.max(1, rect.width) },
-              pinned: target ? Boolean(findExistingPin(store, target, anchor.anchor)) : false,
+              pinned,
+              relation,
             });
           } catch (error) {
             // A selection may be read while its nodes are being replaced (streaming
