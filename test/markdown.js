@@ -102,4 +102,14 @@ const textOf = (node) => {
   suite.check('两段普通正文 → 两个 p', tags(blocks, 'p').length === 2);
 }
 
+// 9. 代码块 info string 只取语言 token（F-28）
+{
+  const titled = render('```js title="x"\ncode\n```\n');
+  const titledCode = tags(titled, 'code')[0];
+  suite.check('info string 里的多余词不进 className', titledCode?.props?.className === undefined, JSON.stringify(titledCode?.props));
+  const upper = render('```JS\ncode\n```\n');
+  const upperCode = tags(upper, 'code')[0];
+  suite.check('语言名小写后成为 lang- 类名', upperCode?.props?.className === 'lang-js', JSON.stringify(upperCode?.props));
+}
+
 suite.end();

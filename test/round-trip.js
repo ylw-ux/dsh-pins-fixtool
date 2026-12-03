@@ -214,6 +214,16 @@ function makeFile(pins, extra = {}) {
   );
 }
 
+// 8. 空 format 回退看 endpoint，而不是一律 openai（F-29）
+{
+  const anthropic = api.normalizeModelProfile({ endpoint: 'https://api.anthropic.com/v1/messages', model: 'claude', format: '' });
+  suite.check('空 format + anthropic 地址 → anthropic', anthropic?.format === 'anthropic', anthropic?.format);
+  const plain = api.normalizeModelProfile({ endpoint: 'https://api.example.com/v1/chat/completions', model: 'x', format: '' });
+  suite.check('空 format + 普通地址 → openai', plain?.format === 'openai', plain?.format);
+  const explicit = api.normalizeModelProfile({ endpoint: 'https://api.anthropic.com/v1/messages', model: 'x', format: 'openai' });
+  suite.check('显式 format 优先于地址', explicit?.format === 'openai', explicit?.format);
+}
+
 suite.end();
 
 

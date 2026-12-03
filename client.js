@@ -153,6 +153,25 @@ window.__ModuleLoader__.load({
       PINS_EVENTS.dispatchEvent(new CustomEvent('shortcut', { detail: { on: shortcutOn } }));
       return shortcutOn;
     }
+
+    /**
+     * Re-read the three preference mirrors from storage.
+     *
+     * They are module state derived from keys an import can rewrite. Without this, a failed
+     * import's rollback restored storage but left the toolbar, hover and Alt+P switches showing
+     * values that were no longer stored — the UI and the data disagreed until a refresh.
+     */
+    function syncPreferencesFromStorage() {
+      const storedMode = readJson(BAR_MODE_KEY, 'both');
+      barMode = BAR_MODES.includes(storedMode) ? storedMode : 'both';
+      pinHoverOn = readJson(PIN_HOVER_KEY, true) !== false;
+      shortcutOn = readJson(SHORTCUT_KEY, true) !== false;
+      applyBarMode();
+      if (!pinHoverOn) clearPinHover();
+      PINS_EVENTS.dispatchEvent(new CustomEvent('bar-mode', { detail: { mode: barMode } }));
+      PINS_EVENTS.dispatchEvent(new CustomEvent('pin-hover-mode', { detail: { on: pinHoverOn } }));
+      PINS_EVENTS.dispatchEvent(new CustomEvent('shortcut', { detail: { on: shortcutOn } }));
+    }
     /**
      * How much of one selection is stored, in characters.
      *
@@ -5683,6 +5702,17 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         return { ok: false, message: `这个页面不允许访问本地存储：${String(error?.message ?? error)}` };
       }
 
+      /** Rebuild every in-memory layer from what storage currently holds. */
+      const syncMemory = () => {
+        store.reload();
+        summaryStore.reload();
+        stableMsgOrder.clear();
+        loadStableMsgOrder();
+        syncPreferencesFromStorage();
+        markerState.located.clear();
+        scheduleMarkers(false);
+      };
+
       try {
         const current = normalizeData(readJson(STATE_KEY, null));
         const sessions = Object.assign(Object.create(null), current.sessions);
@@ -5786,28 +5816,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           if (Number.isFinite(prefs.summaryQuoteLimit)) saveSummaryQuoteLimit(prefs.summaryQuoteLimit);
         }
 
-        store.reload();
-        summaryStore.reload();
-        stableMsgOrder.clear();
-        loadStableMsgOrder();
-        if (prefs) {
-          if (prefs.barMode) {
-            barMode = prefs.barMode;
-            applyBarMode();
-          }
-          if (typeof prefs.hover === 'boolean') {
-            pinHoverOn = prefs.hover;
-            if (!pinHoverOn) clearPinHover();
-          }
-          if (typeof prefs.shortcut === 'boolean') shortcutOn = prefs.shortcut;
-          PINS_EVENTS.dispatchEvent(new CustomEvent('bar-mode', { detail: { mode: barMode } }));
-          PINS_EVENTS.dispatchEvent(new CustomEvent('pin-hover-mode', { detail: { on: pinHoverOn } }));
-          PINS_EVENTS.dispatchEvent(new CustomEvent('shortcut', { detail: { on: shortcutOn } }));
-        }
-        // Marks belong to the rows currently on screen; a reloaded store may describe different
-        // pins, so the next pass must rebuild instead of reusing the located cache.
-        markerState.located.clear();
-        scheduleMarkers(false);
+        // Memory is rebuilt last and from one place: these calls are the only step after the
+        // writes that can throw, and the rollback path needs exactly the same work.
+        syncMemory();
         return { ok: true, ...counts, summariesAdded: acceptedSummaries.length, summariesDropped };
       } catch (error) {
         console.error('[dsh-pins] 导入失败，开始回滚', error);
@@ -5821,11 +5832,12 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           }
         }
         try {
-          store.reload();
-          markerState.located.clear();
-          scheduleMarkers(false);
-        } catch {
-          /* the page is in a bad state already; the message below still says what happened */
+          // The same rebuild the success path uses. Reloading only the pin store left the summary
+          // store and the preference mirrors holding the values that were just rolled back.
+          syncMemory();
+        } catch (syncError) {
+          restored = false;
+          console.error('[dsh-pins] 回滚后重建内存失败', syncError);
         }
         const detail = String(error?.message ?? error);
         return {
@@ -6057,7 +6069,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         name: '默认模型',
         endpoint,
         model,
-        format: guessApiFormat(config.format !== '' ? config.format : endpoint),
+        format: guessApiFormat(config.format || endpoint),
         maxTokens: Math.max(256, Math.min(131072, backupNumber(config.maxTokens, 8192))),
         effort: backupString(config.effort, 400),
         remember: config.rememberKey === true,
@@ -6072,7 +6084,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         id: backupString(value.id, 80) || newId(),
         name: backupString(value.name, 120) || model || '未命名模型',
         endpoint: backupString(value.endpoint, 400),
-        format: guessApiFormat(value.format || ''),
+        format: guessApiFormat(value.format || value.endpoint),
         model,
         maxTokens: Math.max(256, Math.min(131072, backupNumber(value.maxTokens, 8192))),
         effort: backupString(value.effort, 400),
@@ -7726,7 +7738,10 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         const line = lines[index];
         if (/^\s*```/.test(line)) {
           flush();
-          const lang = line.replace(/^\s*```/, '').trim();
+          const info = line.replace(/^\s*```/, '').trim();
+          // Only a single language token may become a class name: an info string can carry extra
+          // words ("js title=…"), and every one of them used to end up in the class list.
+          const lang = /^[a-z0-9+#._-]{1,20}$/i.test(info) ? info.toLowerCase() : '';
           const code = [];
           index += 1;
           while (index < lines.length && !/^\s*```/.test(lines[index])) {
@@ -10169,12 +10184,18 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     function buildConflictMarkdown(conflicts) {
       const rows = Array.isArray(conflicts) ? conflicts : [];
       const lines = ['# 固定片段导入冲突', '', `共 ${rows.length} 条：同一条 id 在本机与备份里内容不同。默认保留本机，勾选后覆盖。`, ''];
-      const cell = (value) => {
-        const text = Array.isArray(value) ? value.map((tag) => `#${tag}`).join(' ') : String(value ?? '');
-        return text.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').slice(0, 300);
-      };
+      // Newlines flat, cut first, escape last. Escaping before the cut leaves a trailing
+      // backslash, which swallows the cell's closing pipe and shifts every later column; and a
+      // literal backslash has to be doubled before pipes are escaped so `\|` stays visible text.
+      const oneLine = (value, limit = 300) =>
+        String(value ?? '')
+          .replace(/\r?\n/g, ' ')
+          .slice(0, limit)
+          .replace(/\\/g, '\\\\')
+          .replace(/\|/g, '\\|');
+      const cell = (value) => oneLine(Array.isArray(value) ? value.map((tag) => `#${tag}`).join(' ') : value);
       for (const conflict of rows) {
-        lines.push(`## ${conflict.local.id}`);
+        lines.push(`## ${oneLine(conflict.local.id, 120)}`);
         lines.push('');
         lines.push('| 字段 | 本机 | 备份 |');
         lines.push('|---|---|---|');
@@ -11480,6 +11501,21 @@ h(SettingHead, {
       registerTrigger();
 
       return () => {
+        // Nothing below can finish a request that is still streaming, so stop them here: the
+        // response reader would otherwise keep running and then write a summary into a store this
+        // generation no longer owns.
+        for (const task of summaryTaskState.items) {
+          if (task.status !== 'running') continue;
+          try {
+            task.controller?.abort();
+          } catch {
+            /* already settled */
+          }
+        }
+        summaryTaskState.items = [];
+        summaryTaskListeners.clear();
+        closeSummaryModal();
+        setSelectionActive(false);
         try {
           if (timer !== null) context.clearTimeout(timer);
         } catch {
