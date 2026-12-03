@@ -1675,6 +1675,12 @@ window.__ModuleLoader__.load({
         plan.absorbed.map((pin) => pin.id),
       );
       if (!merged) return null;
+      // The survivor's cached range still describes the PRE-merge interval, and the row's DOM did
+      // not change, so the next pass would happily reuse it: the mark stays on the old passage and
+      // the union is never painted. Forget this row's located ranges and re-locate against the new
+      // anchor. (The absorbed pins are pruned by the pass itself: they are no longer in the store.)
+      dropLocatedFor(row);
+      scheduleMarkers(false);
       return { record: merged, absorbed: plan.absorbed.length, truncated: plan.truncated === true };
     }
 

@@ -28,6 +28,7 @@ check('绘制复用缓存（行相同即复用）', /const reusable =/.test(src)
 check('缓存复用前校验 Range 仍在 DOM 上', /cached\.range\.startContainer\?\.isConnected !== false/.test(src));
 check('被改动的行会丢弃缓存', /function dropLocatedFor\(row\)/.test(src) && /dropLocatedFor\(owner\)/.test(src));
 check('删除的 pin 会从缓存修剪', /markerState\.located\.delete\(id\)/.test(src));
+check('合并后丢弃该行的定位缓存', /store\.merge\([\s\S]{0,600}dropLocatedFor\(row\)/.test(src));
 check('切换会话清空缓存', /markerState\.located\.clear\(\)/.test(src));
 
 // 4) 集合未变时跳过高亮重绘
