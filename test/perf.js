@@ -17,6 +17,7 @@ const check = (name, ok, detail = '') => results.push([name, ok, detail]);
 
 // 1) 行查找不再是对每个 pin 扫所有行
 check('绘制用 byKey 查找表定位行', src.includes('const byKey = new Map();') && src.includes('byKey.get(pin.anchor?.flowKey)'));
+check('连线跟随拖动后的位置', /const from = positionOf\(edge\.a\)/.test(src) && /const to = positionOf\(edge\.b\)/.test(src));
 check('绘制里不再有 rows.find 的 O(片段×行) 扫描', !/const row = rows\.find\(/.test(src));
 
 // 2) 行查询限定在会话滚动容器内（找不到时回退 document）

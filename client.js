@@ -9076,8 +9076,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const edges = pinGraph
         ? pinGraph.edges
             .map((edge) => {
-              const from = pinLayout.positions.get(edge.a);
-              const to = pinLayout.positions.get(edge.b);
+              // Same source of truth as the cards: a dragged node moves its lines with it.
+              const from = positionOf(edge.a);
+              const to = positionOf(edge.b);
               if (!from || !to) return null;
               return h(
                 'line',
@@ -9095,8 +9096,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             })
         : mapGraph.edges
             .map((edge) => {
-              const from = mapLayout.positions.get(edge.a);
-              const to = mapLayout.positions.get(edge.b);
+              // Same source of truth as the cards: a dragged node moves its lines with it.
+              const from = positionOf(edge.a);
+              const to = positionOf(edge.b);
               if (!from || !to) return null;
               return h(
                 'line',
