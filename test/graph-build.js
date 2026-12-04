@@ -8,7 +8,9 @@
  */
 const { sandbox, createSuite } = require('./lib');
 
-const api = sandbox(['normalizeTag', 'buildConversationGraph', 'buildSessionPinGraph']);
+const api = sandbox(['normalizeTag', 'buildConversationGraph', 'buildSessionPinGraph'], {
+  constants: ['MAX_LINKED_TAG_PINS'],
+});
 
 const suite = createSuite('片段地图：两层数据');
 
@@ -89,10 +91,16 @@ const pin = (id, tags, extra = {}) => ({ id, text: `正文-${id}`, tags, pinnedA
   suite.check('一对片段共享两个标签 → 一条边带两个标签', graph.edges.length === 1 && graph.edges[0].tags.join(',') === '乙,甲', JSON.stringify(graph.edges));
 }
 {
+  // 6 条片段共享一个标签仍然要连线（阈值是 8）：这正是"打了标签却没连上"被报出来的边界。
   const six = Array.from({ length: 6 }, (_, index) => pin(`p${index}`, ['乙']));
-  const graph = api.buildSessionPinGraph([...six, pin('p9', ['甲']), pin('p10', ['甲'])]);
-  suite.check('出现 6 次的标签不连边', graph.edges.length === 1 && graph.edges[0].tags.join(',') === '甲', JSON.stringify(graph.edges));
-  suite.check('频繁标签进图例并带次数', graph.legend.length === 1 && graph.legend[0].tag === '乙' && graph.legend[0].count === 6, JSON.stringify(graph.legend));
+  const graph = api.buildSessionPinGraph(six);
+  suite.check('6 条片段共享一个标签 → 连线（不是图例）', graph.edges.length === 15 && graph.legend.length === 0, `${graph.edges.length} 条边`);
+}
+{
+  const nine = Array.from({ length: 9 }, (_, index) => pin(`p${index}`, ['乙']));
+  const graph = api.buildSessionPinGraph([...nine, pin('p9', ['甲']), pin('p10', ['甲'])]);
+  suite.check('出现 9 次的标签不连边', graph.edges.length === 1 && graph.edges[0].tags.join(',') === '甲', JSON.stringify(graph.edges));
+  suite.check('频繁标签进图例并带次数', graph.legend.length === 1 && graph.legend[0].tag === '乙' && graph.legend[0].count === 9, JSON.stringify(graph.legend));
 }
 {
   const graph = api.buildSessionPinGraph([pin('p1', [' 甲 ', '甲']), pin('p2', ['#甲'])]);

@@ -3684,6 +3684,13 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 .dsh-pins-map-pop b{display:block;font-weight:600;line-height:1.5;white-space:normal}
 .dsh-pins-map-pop-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;color:var(--dsw-alias-label-tertiary)}
 .dsh-pins-map-pop-hint{margin-top:6px;color:var(--dsw-alias-brand-primary)}
+
+/* 悬停追踪：与指针所指卡片相连的一切保持明亮，其余淡出，结构才浮出来。 */
+.dsh-pins-map-node{transition:opacity 140ms ease,border-color 140ms ease,background 140ms ease}
+.dsh-pins-map-node.is-dim{opacity:.26}
+.dsh-pins-map-edge{transition:stroke-opacity 140ms ease,stroke 140ms ease}
+.dsh-pins-map-edge.is-lit{stroke:var(--dsw-alias-brand-primary);stroke-opacity:.9}
+.dsh-pins-map-edge.is-dim{stroke-opacity:.1}
       `;
       try {
         const element = document.createElement('style');
@@ -8387,6 +8394,15 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     }
 
     /**
+     * A tag shared by more passages than this is listed in the legend instead of drawn as edges.
+     *
+     * The bound is about edge count, not about the tag: nine passages would be 36 chords, which
+     * stops reading as structure. Five cut off relations that were still legible, which is what a
+     * reader noticed first.
+     */
+    const MAX_LINKED_TAG_PINS = 8;
+
+    /**
      * One conversation's pin graph: nodes are its pins, edges are shared tags.
      *
      * Only tags used `frequentTag` times or fewer are drawn as edges. Above that a tag becomes a
@@ -8398,7 +8414,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      * @returns `{ nodes, edges, legend }`; `legend` lists the tags too frequent to link.
      */
     function buildSessionPinGraph(pins, options) {
-      const frequent = Number.isFinite(options?.frequentTag) && options.frequentTag >= 2 ? options.frequentTag : 5;
+      const frequent =
+        Number.isFinite(options?.frequentTag) && options.frequentTag >= 2 ? options.frequentTag : MAX_LINKED_TAG_PINS;
       const nodes = [];
       const tagCount = new Map();
       for (const pin of pins ?? []) {
@@ -8603,7 +8620,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const centerBox = { width: 204, height: 84 };
       const margin = 48;
       const count = Math.max(1, pins.length);
-      const radius = count <= 8 ? 230 : 230 + Math.min(220, (count - 8) * 16);
+      // Radius from circumference: every card needs its width plus a gap on the ring, or sixteen
+      // passages pile on top of each other. Pan and zoom handle the resulting world size.
+      const radius = Math.max(230, Math.ceil((count * (box.width + 28)) / (Math.PI * 2)) + 24);
       const cx = margin + centerBox.width / 2 + radius;
       const cy = margin + centerBox.height / 2 + radius;
       const positions = new Map();
@@ -8679,6 +8698,25 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const hiddenPins = pinGraph ? pinGraph.nodes.length - pinNodes.length : 0;
       const pinLayout = pinGraph ? layoutPinRing(pinNodes) : null;
       const pinById = React.useMemo(() => new Map(focusPins.map((pin) => [pin.id, pin])), [focusPins]);
+      // Hover tracing: everything connected to the card under the pointer stays lit, the rest dims.
+      // With tags as edges a single passage can have several neighbours, and the map only reads as
+      // a structure while the unrelated cards get out of the way.
+      const neighbors = React.useMemo(() => {
+        if (!hovered) return null;
+        const edges = pinGraph ? pinGraph.edges : mapGraph.edges;
+        const set = new Set();
+        for (const edge of edges) {
+          if (edge.a === hovered) set.add(edge.b);
+          else if (edge.b === hovered) set.add(edge.a);
+        }
+        return set;
+      }, [hovered, pinGraph, mapGraph]);
+      const dimmed = (id) => Boolean(neighbors) && id !== hovered && !neighbors.has(id);
+      const edgeClass = (edge) => {
+        if (!neighbors) return 'dsh-pins-map-edge';
+        const lit = edge.a === hovered || edge.b === hovered;
+        return lit ? 'dsh-pins-map-edge is-lit' : 'dsh-pins-map-edge is-dim';
+      };
       React.useEffect(() => {
         const body = bodyRef.current;
         if (!body) return undefined;
@@ -8688,6 +8726,23 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         observer?.observe(body);
         return () => observer?.disconnect();
       }, [focus]);
+      const fittedFor = React.useRef(undefined);
+      React.useEffect(() => {
+        if (size.width <= 0 || size.height <= 0) return;
+        // Fit once per layer: the first measurement after entering (or leaving) a drill-down.
+        // Resizing the window must not yank the viewport back from wherever the user panned it.
+        if (fittedFor.current === focus) return;
+        const world = pinGraph ? pinLayout : mapLayout;
+        if (!world) return;
+        fittedFor.current = focus;
+        if (focus === null) {
+          setView({ k: 1, x: 0, y: 0 });
+          return;
+        }
+        const k = Math.max(0.35, Math.min(1, (size.width - 32) / world.width, (size.height - 32) / world.height));
+        setView({ k, x: (size.width - world.width * k) / 2, y: (size.height - world.height * k) / 2 });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [focus, size.width, size.height]);
       React.useEffect(() => {
         const body = bodyRef.current;
         if (!body) return undefined;
@@ -8737,6 +8792,27 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           setHovered(null);
         }
       };
+      const activateChatView = (targetId, frames) => {
+        window.requestAnimationFrame(() => {
+          let binding = null;
+          try {
+            binding = context?.get?.('uiConversation')?.binding?.(targetId) ?? null;
+          } catch (error) {
+            console.warn('[dsh-pins] 取会话视图失败', error);
+            return;
+          }
+          if (binding && typeof binding.activate === 'function') {
+            try {
+              binding.activate('chat');
+            } catch (error) {
+              console.warn('[dsh-pins] 切换会话视图失败', error);
+            }
+          }
+          // The host restores the Session's remembered view while it switches; a single call
+          // issued before that restore is undone by it. Two more attempts land after the switch.
+          if (frames > 1) activateChatView(targetId, frames - 1);
+        });
+      };
       const openConversation = (targetId) => {
         if (typeof targetId !== 'string' || targetId === '') return false;
         let service = null;
@@ -8752,18 +8828,26 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         service.openSession(targetId);
         // The host remembers one view per Session; force the chat view for the target, or a
         // session last seen on this map would open right back here instead of at its passage.
-        try {
-          context?.get?.('uiConversation')?.binding?.(targetId)?.activate?.('chat');
-        } catch (error) {
-          console.warn('[dsh-pins] 切换会话视图失败', error);
-        }
+        activateChatView(targetId, 3);
         return true;
       };
       const jumpToPassage = (pin) => {
         if (!pin) return;
         if (!openConversation(focus ?? sessionId ?? '')) return;
-        // The row is not mounted yet; jumpToPin pages history and retries on its own.
-        window.requestAnimationFrame(() => jumpToPin(pin, context));
+        // The row is not mounted yet; jumpToPin pages history and retries on its own. Its
+        // immediate verdict is still "missing" when the message has to be paged in, and that is
+        // exactly the case a silent click is worst: say the same thing the card says.
+        window.requestAnimationFrame(() => {
+          let verdict = 'missing';
+          try {
+            verdict = jumpToPin(pin, context);
+          } catch (error) {
+            console.error('[dsh-pins] 跳回原文失败', error);
+          }
+          if (verdict === 'missing') {
+            announce('这条消息还没加载进当前窗口：先向上滚动加载历史，再点一次。', 'error');
+          }
+        });
       };
       const drillInto = (id) => {
         setFocus(id);
@@ -8797,7 +8881,16 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 'span',
                 { key: 'legend', className: 'dsh-pins-map-legend' },
                 '图例：',
-                pinGraph.legend.map((entry) => h('span', { key: entry.tag }, `#${entry.tag}×${entry.count}`)),
+                pinGraph.legend.map((entry) =>
+                  h(
+                    'span',
+                    {
+                      key: entry.tag,
+                      title: `这个标签出现在 ${entry.count} 条片段里，超过 ${MAX_LINKED_TAG_PINS} 条就不再连线——线会多到看不清`,
+                    },
+                    `#${entry.tag}×${entry.count}`,
+                  ),
+                ),
               )
             : null,
         );
@@ -8847,7 +8940,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 'line',
                 {
                   key: `${edge.a}~${edge.b}`,
-                  className: 'dsh-pins-map-edge',
+                  className: edgeClass(edge),
                   x1: from.x + pinLayout.box.width / 2,
                   y1: from.y + pinLayout.box.height / 2,
                   x2: to.x + pinLayout.box.width / 2,
@@ -8866,7 +8959,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 'line',
                 {
                   key: `${edge.a}~${edge.b}`,
-                  className: 'dsh-pins-map-edge',
+                  className: edgeClass(edge),
                   x1: from.x + mapLayout.box.width / 2,
                   y1: from.y + mapLayout.box.height / 2,
                   x2: to.x + mapLayout.box.width / 2,
@@ -8885,7 +8978,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               'div',
               {
                 key: node.id,
-                className: `dsh-pins-map-node is-pin${hovered === node.id ? ' is-hover' : ''}`,
+                className: `dsh-pins-map-node is-pin${hovered === node.id ? ' is-hover' : ''}${dimmed(node.id) ? ' is-dim' : ''}`,
                 style: { left: position.x, top: position.y, width: pinLayout.box.width, height: pinLayout.box.height },
                 onPointerEnter: () => setHovered(node.id),
                 onPointerLeave: () => setHovered((current) => (current === node.id ? null : current)),
@@ -8907,8 +9000,10 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               'div',
               {
                 key: node.id,
-                className: 'dsh-pins-map-node is-conversation',
+                className: `dsh-pins-map-node is-conversation${dimmed(node.id) ? ' is-dim' : ''}`,
                 'data-current': node.id === sessionId ? '' : undefined,
+                onPointerEnter: () => setHovered(node.id),
+                onPointerLeave: () => setHovered((current) => (current === node.id ? null : current)),
                 style: { left: position.x, top: position.y, width: mapLayout.box.width, height: mapLayout.box.height },
                 onClick: () => drillInto(node.id),
                 title: `${node.title || node.id} · 固定 ${node.pinCount} 条（点击查看它的片段）`,
