@@ -3664,6 +3664,26 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
   color:var(--dsw-alias-label-tertiary);font-size:var(--dsw-font-xxs-12-font-size,12px)}
 .dsh-pins-map-empty b{display:block;margin-bottom:6px;color:var(--dsw-alias-label-secondary)}
 .dsh-pins-map-empty p{margin:0;line-height:1.6}
+
+/* 钻取层：中间是对话本身，四周是它的片段。只有卡片可点，空白处点击回到上一层。 */
+.dsh-pins-map-node.is-conversation,.dsh-pins-map-node.is-pin{cursor:pointer}
+.dsh-pins-map-node.is-pin{padding:0 10px;gap:2px}
+.dsh-pins-map-node.is-pin b{font:var(--dsw-font-xxs-12-font-size,12px);font-weight:500}
+.dsh-pins-map-node.is-hover{border-color:var(--dsw-alias-brand-primary);
+  background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,var(--dsw-alias-bg-overlay))}
+.dsh-pins-map-node.is-center{cursor:pointer;justify-content:center;gap:4px;
+  border-color:var(--dsw-alias-brand-primary);
+  background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,var(--dsw-alias-bg-overlay))}
+.dsh-pins-map-open{color:var(--dsw-alias-brand-primary);font-size:var(--dsw-font-xxs-12-font-size,12px)}
+.dsh-pins-map-legend{display:inline-flex;gap:6px;color:var(--dsw-alias-label-tertiary)}
+.dsh-pins-map-pop{position:absolute;z-index:2;width:280px;padding:8px 10px;box-sizing:border-box;
+  border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);
+  background:var(--dsw-alias-bg-overlay);box-shadow:var(--dsw-elevation-prominent);
+  color:var(--dsw-alias-label-primary);font-size:var(--dsw-font-xxs-12-font-size,12px);
+  pointer-events:none}
+.dsh-pins-map-pop b{display:block;font-weight:600;line-height:1.5;white-space:normal}
+.dsh-pins-map-pop-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;color:var(--dsw-alias-label-tertiary)}
+.dsh-pins-map-pop-hint{margin-top:6px;color:var(--dsw-alias-brand-primary)}
       `;
       try {
         const element = document.createElement('style');
@@ -8574,14 +8594,52 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     }
 
     /**
-     * The map view: conversations first, and only real relations drawn.
-     *
-     * A node is a conversation that has pins; an edge exists when one summary cites passages from
-     * both sides. With no such summary the map is a field of loose cards — the honest picture, so
-     * no filler links are invented. Nodes are DOM cards (CJK titles, sublabels, hover affordances)
-     * over one SVG layer that only draws lines; both share the same coordinates and transform.
+     * Deterministic ring layout for one conversation's passages: the conversation in the middle,
+     * its pins around it in store order. No simulation, so the same pins always land in the same
+     * place and the map does not re-shuffle itself after every edit.
      */
-    function PinsMapView({ sessionId }) {
+    function layoutPinRing(pins) {
+      const box = { width: 168, height: 56 };
+      const centerBox = { width: 204, height: 84 };
+      const margin = 48;
+      const count = Math.max(1, pins.length);
+      const radius = count <= 8 ? 230 : 230 + Math.min(220, (count - 8) * 16);
+      const cx = margin + centerBox.width / 2 + radius;
+      const cy = margin + centerBox.height / 2 + radius;
+      const positions = new Map();
+      for (let index = 0; index < pins.length; index += 1) {
+        const angle = (Math.PI * 2 * index) / count - Math.PI / 2;
+        positions.set(pins[index].id, {
+          x: cx + Math.cos(angle) * radius - box.width / 2,
+          y: cy + Math.sin(angle) * radius - box.height / 2,
+        });
+      }
+      return {
+        positions,
+        box,
+        center: { x: cx - centerBox.width / 2, y: cy - centerBox.height / 2, width: centerBox.width, height: centerBox.height },
+        width: cx * 2,
+        height: cy * 2,
+        cx,
+        cy,
+      };
+    }
+
+    /**
+     * The map view: conversations first, then one conversation's passages.
+     *
+     * Level one is coarse on purpose — a node is a conversation, and an edge exists only when one
+     * summary cites passages from both sides. No relation, no line: a map that drew "probably
+     * related" would be telling a story the data does not support.
+     *
+     * Clicking a conversation drills into it without leaving the map; the conversation card in
+     * the middle of the drilled view opens the conversation itself, and a passage card jumps to
+     * that passage. Both go through the host's navigation instead of guessing where to scroll:
+     * `uiWorkspace.openSession` selects the Session, `uiConversation.binding(id).activate('chat')`
+     * brings its chat view back, and `jumpToPin` finds the passage once its row is mounted.
+     */
+    function PinsMapView(props) {
+      const { sessionId, context } = props ?? {};
       const [revision, setRevision] = React.useState(0);
       React.useEffect(() => {
         const bump = () => setRevision((value) => value + 1);
@@ -8592,21 +8650,44 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           offSummaries();
         };
       }, []);
-      const graph = React.useMemo(() => {
-        const sessions = store.sessions().map(([id, entry, updatedAt]) => ({
+      const [focus, setFocus] = React.useState(null);
+      const [view, setView] = React.useState({ k: 1, x: 0, y: 0 });
+      const [dragging, setDragging] = React.useState(false);
+      const [hovered, setHovered] = React.useState(null);
+      const [size, setSize] = React.useState({ width: 0, height: 0 });
+      const bodyRef = React.useRef(null);
+      const dragRef = React.useRef(null);
+      const sessions = React.useMemo(() => store.sessions(), [revision]);
+      const mapGraph = React.useMemo(() => {
+        const rows = sessions.map(([id, entry, updatedAt]) => ({
           id,
           title: typeof entry?.title === 'string' ? entry.title : '',
           pins: entry?.pins,
           updatedAt: Number(updatedAt) || Number(entry?.updatedAt) || 0,
         }));
-        return buildConversationGraph(summaryStore.items(), sessions);
-        // Recomputed when the pin store or the summary store notifies.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-      }, [revision]);
-      const [view, setView] = React.useState({ k: 1, x: 0, y: 0 });
-      const [dragging, setDragging] = React.useState(false);
-      const bodyRef = React.useRef(null);
-      const dragRef = React.useRef(null);
+        return buildConversationGraph(summaryStore.items(), rows);
+      }, [sessions]);
+      const focusPins = React.useMemo(() => (focus === null ? [] : store.list(focus)), [focus, revision]);
+      const pinGraph = React.useMemo(() => (focus === null ? null : buildSessionPinGraph(focusPins)), [focusPins, focus]);
+      const focusTitle = focus === null ? '' : readSessionTitle(context, focus) || '这个对话';
+      const MAX_NODES = 40;
+      const MAX_PINS = 60;
+      const mapNodes = mapGraph.nodes.slice(0, MAX_NODES);
+      const hiddenNodes = mapGraph.nodes.length - mapNodes.length;
+      const mapLayout = layoutConversationMap(mapNodes);
+      const pinNodes = pinGraph ? pinGraph.nodes.slice(0, MAX_PINS) : [];
+      const hiddenPins = pinGraph ? pinGraph.nodes.length - pinNodes.length : 0;
+      const pinLayout = pinGraph ? layoutPinRing(pinNodes) : null;
+      const pinById = React.useMemo(() => new Map(focusPins.map((pin) => [pin.id, pin])), [focusPins]);
+      React.useEffect(() => {
+        const body = bodyRef.current;
+        if (!body) return undefined;
+        const measure = () => setSize({ width: body.clientWidth, height: body.clientHeight });
+        measure();
+        const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+        observer?.observe(body);
+        return () => observer?.disconnect();
+      }, [focus]);
       React.useEffect(() => {
         const body = bodyRef.current;
         if (!body) return undefined;
@@ -8629,8 +8710,11 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       }, []);
       const onPointerDown = (event) => {
         if (event.button !== 0) return;
+        // A pointer down on a card is its click, not a pan: capturing it here would keep the
+        // click from reaching the card.
+        if (event.target?.closest?.('.dsh-pins-map-node')) return;
         bodyRef.current?.setPointerCapture?.(event.pointerId);
-        dragRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        dragRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
         setDragging(true);
       };
       const onPointerMove = (event) => {
@@ -8638,19 +8722,108 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         if (!current || current.id !== event.pointerId) return;
         const dx = event.clientX - current.x;
         const dy = event.clientY - current.y;
+        if (!current.moved && Math.abs(dx) + Math.abs(dy) > 3) current.moved = true;
         dragRef.current = { ...current, x: event.clientX, y: event.clientY };
         setView((value) => ({ ...value, x: value.x + dx, y: value.y + dy }));
       };
       const endDrag = (event) => {
-        if (!dragRef.current || dragRef.current.id !== event.pointerId) return;
+        const current = dragRef.current;
+        if (!current || current.id !== event.pointerId) return;
         dragRef.current = null;
         setDragging(false);
+        // A click on empty space while drilled in goes back: the cheapest way out of a layer.
+        if (!current.moved && focus !== null) {
+          setFocus(null);
+          setHovered(null);
+        }
       };
-      if (graph.nodes.length === 0) {
+      const openConversation = (targetId) => {
+        if (typeof targetId !== 'string' || targetId === '') return false;
+        let service = null;
+        try {
+          service = context?.get?.('uiWorkspace') ?? null;
+        } catch (error) {
+          console.error('[dsh-pins] 取 uiWorkspace 失败', error);
+        }
+        if (!service || typeof service.openSession !== 'function') {
+          announce('当前宿主没有提供切换对话的接口', 'error');
+          return false;
+        }
+        service.openSession(targetId);
+        // The host remembers one view per Session; force the chat view for the target, or a
+        // session last seen on this map would open right back here instead of at its passage.
+        try {
+          context?.get?.('uiConversation')?.binding?.(targetId)?.activate?.('chat');
+        } catch (error) {
+          console.warn('[dsh-pins] 切换会话视图失败', error);
+        }
+        return true;
+      };
+      const jumpToPassage = (pin) => {
+        if (!pin) return;
+        if (!openConversation(focus ?? sessionId ?? '')) return;
+        // The row is not mounted yet; jumpToPin pages history and retries on its own.
+        window.requestAnimationFrame(() => jumpToPin(pin, context));
+      };
+      const drillInto = (id) => {
+        setFocus(id);
+        setHovered(null);
+        setView({ k: 1, x: 0, y: 0 });
+      };
+      const hoverNode = hovered && pinGraph ? pinNodes.find((node) => node.id === hovered) : null;
+      const popover = (() => {
+        if (!hoverNode || !pinLayout) return null;
+        const position = pinLayout.positions.get(hoverNode.id);
+        if (!position) return null;
+        const width = 280;
+        const x = position.x * view.k + view.x;
+        const y = position.y * view.k + view.y;
+        const flip = size.width > 0 && x + pinLayout.box.width * view.k + 12 + width > size.width;
+        return {
+          left: flip ? Math.max(8, x - width - 12) : x + pinLayout.box.width * view.k + 12,
+          top: Math.max(8, Math.min(y, Math.max(8, size.height - 150))),
+          node: hoverNode,
+        };
+      })();
+      const head = [];
+      if (focus !== null) {
+        head.push(
+          h('button', { key: 'back', type: 'button', className: 'dsh-pins-map-tool', onClick: () => setFocus(null) }, '← 全部对话'),
+          h('b', { key: 'title' }, focusTitle),
+          h('span', { key: 'count' }, `${pinGraph ? pinGraph.nodes.length : 0} 条片段 · ${pinGraph ? pinGraph.edges.length : 0} 条连线`),
+          hiddenPins > 0 ? h('span', { key: 'hidden', className: 'dsh-pins-map-badge' }, `还有 ${hiddenPins} 条未显示`) : null,
+          pinGraph && pinGraph.legend.length > 0
+            ? h(
+                'span',
+                { key: 'legend', className: 'dsh-pins-map-legend' },
+                '图例：',
+                pinGraph.legend.map((entry) => h('span', { key: entry.tag }, `#${entry.tag}×${entry.count}`)),
+              )
+            : null,
+        );
+      } else {
+        head.push(
+          h('b', { key: 'title' }, '片段地图'),
+          h('span', { key: 'count' }, `${mapGraph.nodes.length} 个对话 · ${mapGraph.edges.length} 条连接`),
+          mapGraph.oversized > 0
+            ? h(
+                'span',
+                { key: 'oversized', className: 'dsh-pins-map-badge', title: '覆盖对话太多的总结不画边，避免盖住别的关系' },
+                `另有 ${mapGraph.oversized} 条多对话总结`,
+              )
+            : null,
+          hiddenNodes > 0 ? h('span', { key: 'hidden', className: 'dsh-pins-map-badge' }, `还有 ${hiddenNodes} 个对话未显示`) : null,
+        );
+      }
+      head.push(
+        h('span', { key: 'spacer', className: 'dsh-pins-map-spacer' }),
+        h('button', { key: 'reset', type: 'button', className: 'dsh-pins-map-tool', onClick: () => setView({ k: 1, x: 0, y: 0 }) }, '重置'),
+      );
+      if (mapGraph.nodes.length === 0) {
         return h(
           'div',
           { className: 'dsh-pins-map' },
-          h('div', { className: 'dsh-pins-map-head' }, h('b', null, '片段地图')),
+          h('div', { className: 'dsh-pins-map-head' }, ...head),
           h(
             'div',
             { className: 'dsh-pins-map-empty' },
@@ -8663,29 +8836,91 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           ),
         );
       }
-      const MAX_NODES = 40;
-      const visible = graph.nodes.slice(0, MAX_NODES);
-      const hiddenCount = graph.nodes.length - visible.length;
-      const layout = layoutConversationMap(visible);
+      const world = pinLayout ?? mapLayout;
+      const edges = pinGraph
+        ? pinGraph.edges
+            .map((edge) => {
+              const from = pinLayout.positions.get(edge.a);
+              const to = pinLayout.positions.get(edge.b);
+              if (!from || !to) return null;
+              return h(
+                'line',
+                {
+                  key: `${edge.a}~${edge.b}`,
+                  className: 'dsh-pins-map-edge',
+                  x1: from.x + pinLayout.box.width / 2,
+                  y1: from.y + pinLayout.box.height / 2,
+                  x2: to.x + pinLayout.box.width / 2,
+                  y2: to.y + pinLayout.box.height / 2,
+                  strokeWidth: Math.min(2.5, 1 + (edge.tags.length - 1) * 0.5),
+                },
+                h('title', null, `共享标签：${edge.tags.join('、')}`),
+              );
+            })
+        : mapGraph.edges
+            .map((edge) => {
+              const from = mapLayout.positions.get(edge.a);
+              const to = mapLayout.positions.get(edge.b);
+              if (!from || !to) return null;
+              return h(
+                'line',
+                {
+                  key: `${edge.a}~${edge.b}`,
+                  className: 'dsh-pins-map-edge',
+                  x1: from.x + mapLayout.box.width / 2,
+                  y1: from.y + mapLayout.box.height / 2,
+                  x2: to.x + mapLayout.box.width / 2,
+                  y2: to.y + mapLayout.box.height / 2,
+                  strokeWidth: Math.min(3, 1 + (edge.weight - 1) * 0.6),
+                },
+                h('title', null, `由 ${edge.weight} 条总结连接`),
+              );
+            });
+      const cards = pinGraph
+        ? pinNodes.map((node) => {
+            const position = pinLayout.positions.get(node.id);
+            if (!position) return null;
+            const excerpt = node.text.replace(/\s+/g, ' ').trim().slice(0, 22) || '（无正文）';
+            return h(
+              'div',
+              {
+                key: node.id,
+                className: `dsh-pins-map-node is-pin${hovered === node.id ? ' is-hover' : ''}`,
+                style: { left: position.x, top: position.y, width: pinLayout.box.width, height: pinLayout.box.height },
+                onPointerEnter: () => setHovered(node.id),
+                onPointerLeave: () => setHovered((current) => (current === node.id ? null : current)),
+                onClick: (event) => {
+                  event.stopPropagation();
+                  jumpToPassage(pinById.get(node.id));
+                },
+                title: `${node.text.slice(0, 80)}${node.text.length > 80 ? '…' : ''}`,
+              },
+              h('b', null, excerpt),
+              node.tags.length > 0
+                ? h('span', null, node.tags.slice(0, 2).map((tag) => `#${tag}`).join(' '))
+                : h('span', null, '无标签'),
+            );
+          })
+        : mapNodes.map((node) => {
+            const position = mapLayout.positions.get(node.id);
+            return h(
+              'div',
+              {
+                key: node.id,
+                className: 'dsh-pins-map-node is-conversation',
+                'data-current': node.id === sessionId ? '' : undefined,
+                style: { left: position.x, top: position.y, width: mapLayout.box.width, height: mapLayout.box.height },
+                onClick: () => drillInto(node.id),
+                title: `${node.title || node.id} · 固定 ${node.pinCount} 条（点击查看它的片段）`,
+              },
+              h('b', null, node.title || '未命名对话'),
+              h('span', null, `固定 ${node.pinCount} 条`),
+            );
+          });
       return h(
         'div',
         { className: 'dsh-pins-map' },
-        h(
-          'div',
-          { className: 'dsh-pins-map-head' },
-          h('b', null, '片段地图'),
-          h('span', null, `${graph.nodes.length} 个对话 · ${graph.edges.length} 条连接`),
-          graph.oversized > 0
-            ? h(
-                'span',
-                { className: 'dsh-pins-map-badge', title: '覆盖对话太多的总结不画边，避免盖住别的关系' },
-                `另有 ${graph.oversized} 条多对话总结`,
-              )
-            : null,
-          hiddenCount > 0 ? h('span', { className: 'dsh-pins-map-badge' }, `还有 ${hiddenCount} 个对话未显示`) : null,
-          h('span', { className: 'dsh-pins-map-spacer' }),
-          h('button', { type: 'button', className: 'dsh-pins-map-tool', onClick: () => setView({ k: 1, x: 0, y: 0 }) }, '重置'),
-        ),
+        h('div', { className: 'dsh-pins-map-head' }, ...head),
         h(
           'div',
           {
@@ -8701,48 +8936,51 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             'div',
             {
               className: 'dsh-pins-map-world',
-              style: { width: layout.width, height: layout.height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` },
+              style: { width: world.width, height: world.height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` },
             },
             h(
               'svg',
-              { className: 'dsh-pins-map-edges', width: layout.width, height: layout.height, 'aria-hidden': 'true' },
-              graph.edges.map((edge) => {
-                const from = layout.positions.get(edge.a);
-                const to = layout.positions.get(edge.b);
-                if (!from || !to) return null;
-                const cx = layout.box.width / 2;
-                const cy = layout.box.height / 2;
-                return h(
-                  'line',
-                  {
-                    key: `${edge.a}~${edge.b}`,
-                    className: 'dsh-pins-map-edge',
-                    x1: from.x + cx,
-                    y1: from.y + cy,
-                    x2: to.x + cx,
-                    y2: to.y + cy,
-                    strokeWidth: Math.min(3, 1 + (edge.weight - 1) * 0.6),
-                  },
-                  h('title', null, `由 ${edge.weight} 条总结连接`),
-                );
-              }),
+              { className: 'dsh-pins-map-edges', width: world.width, height: world.height, 'aria-hidden': 'true' },
+              edges,
             ),
-            visible.map((node) => {
-              const position = layout.positions.get(node.id);
-              return h(
-                'div',
-                {
-                  key: node.id,
-                  className: 'dsh-pins-map-node',
-                  'data-current': node.id === sessionId ? '' : undefined,
-                  style: { left: position.x, top: position.y, width: layout.box.width, height: layout.box.height },
-                  title: `${node.title || node.id} · 固定 ${node.pinCount} 条`,
-                },
-                h('b', null, node.title || '未命名对话'),
-                h('span', null, `固定 ${node.pinCount} 条`),
-              );
-            }),
+            cards,
+            pinGraph && pinLayout
+              ? h(
+                  'div',
+                  {
+                    className: 'dsh-pins-map-node is-center',
+                    style: {
+                      left: pinLayout.center.x,
+                      top: pinLayout.center.y,
+                      width: pinLayout.center.width,
+                      height: pinLayout.center.height,
+                    },
+                    onClick: () => openConversation(focus),
+                    role: 'button',
+                    title: '打开这个对话',
+                  },
+                  h('b', null, focusTitle),
+                  h('span', null, `${pinGraph.nodes.length} 条固定`),
+                  h('span', { className: 'dsh-pins-map-open' }, '打开对话 →'),
+                )
+              : null,
           ),
+          popover
+            ? h(
+                'div',
+                { className: 'dsh-pins-map-pop', style: { left: popover.left, top: popover.top } },
+                h('b', null, popover.node.text.replace(/\s+/g, ' ').trim().slice(0, 120) || '（无正文）'),
+                h(
+                  'div',
+                  { className: 'dsh-pins-map-pop-meta' },
+                  popover.node.tags.length > 0
+                    ? popover.node.tags.slice(0, 6).map((tag) => h('span', { key: tag }, `#${tag}`))
+                    : h('span', null, '无标签'),
+                  popover.node.block !== 'prose' ? h('span', null, popover.node.block) : null,
+                ),
+                h('div', { className: 'dsh-pins-map-pop-hint' }, '点击跳到原文'),
+              )
+            : null,
         ),
       );
     }
@@ -11936,7 +12174,7 @@ h(SettingHead, {
                   label: '片段地图',
                   inject: (sessionId) => ({ sessionId }),
                 },
-                (props) => h(Guard, { label: '片段地图' }, h(PinsMapView, { sessionId: props?.sessionId })),
+                (props) => h(Guard, { label: '片段地图' }, h(PinsMapView, { ...props, context })),
               ),
             ),
           );
