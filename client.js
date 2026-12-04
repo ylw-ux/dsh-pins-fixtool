@@ -8794,6 +8794,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         const origin = positionOf(id);
         if (!origin) return;
         event.currentTarget.setPointerCapture?.(event.pointerId);
+        // The hover popover describes the card being inspected; the moment the user starts moving
+        // it, that description is stale and it would sit on top of the drag.
+        setHovered(null);
         dragNodeRef.current = { id, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, origin, moved: false };
       };
       const moveNodeDrag = (event) => {
@@ -8890,6 +8893,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         // A pointer down on a card is its click, not a pan: capturing it here would keep the
         // click from reaching the card.
         if (event.target?.closest?.('.dsh-pins-map-node')) return;
+        setHovered(null);
         bodyRef.current?.setPointerCapture?.(event.pointerId);
         dragRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
         setDragging(true);
@@ -8996,7 +9000,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       };
       const hoverNode = hovered && pinGraph ? pinNodes.find((node) => node.id === hovered) : null;
       const popover = (() => {
-        if (!hoverNode || !pinLayout) return null;
+        // No popover during a gesture: dragging or panning is not "reading this passage".
+        if (!hoverNode || !pinLayout || dragging || dragPos) return null;
         const position = pinLayout.positions.get(hoverNode.id);
         if (!position) return null;
         const width = 280;
