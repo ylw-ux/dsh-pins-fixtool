@@ -8,7 +8,7 @@
  */
 const { sandbox, createSuite } = require('./lib');
 
-const api = sandbox(['normalizeTag', 'buildConversationGraph', 'buildSessionPinGraph'], {
+const api = sandbox(['normalizeTag', 'buildConversationGraph', 'buildSessionPinGraph', 'settleCardPosition'], {
   constants: ['MAX_LINKED_TAG_PINS'],
 });
 
@@ -116,6 +116,45 @@ const pin = (id, tags, extra = {}) => ({ id, text: `正文-${id}`, tags, pinnedA
   const graphA = api.buildSessionPinGraph([pin('p2', ['乙']), pin('p1', ['甲', '乙']), pin('p3', ['甲'])]);
   const graphB = api.buildSessionPinGraph([pin('p3', ['甲']), pin('p1', ['甲', '乙']), pin('p2', ['乙'])]);
   suite.check('两次构造的边顺序一致', JSON.stringify(graphA.edges) === JSON.stringify(graphB.edges), JSON.stringify(graphA.edges));
+}
+
+// 7. 拖动后的分离：任何两张卡片都不能重叠
+{
+  const box = { width: 184, height: 64 };
+  const free = api.settleCardPosition({ x: 300, y: 200 }, box, []);
+  suite.check('没有邻居 → 原地不动', free && free.x === 300 && free.y === 200, JSON.stringify(free));
+
+  const right = api.settleCardPosition({ x: 10, y: 10 }, box, [{ x: 70, y: 10, width: 184, height: 64 }]);
+  // Either axis is acceptable: the separator moves along whichever overlap is smaller.
+  const clearRight =
+    right &&
+    (right.x + box.width <= 70 || right.x >= 70 + 184 || right.y + box.height <= 10 || right.y >= 10 + 64);
+  suite.check('与右侧卡片重叠 → 移到任一空侧', Boolean(clearRight), JSON.stringify(right));
+
+  const below = api.settleCardPosition({ x: 10, y: 10 }, box, [{ x: 10, y: 40, width: 184, height: 64 }]);
+  suite.check('与下方卡片重叠 → 上下分开', below && (below.y + box.height <= 40 || below.y >= 40 + 64), JSON.stringify(below));
+
+  const crowded = api.settleCardPosition({ x: 100, y: 100 }, box, [
+    { x: 0, y: 100, width: 184, height: 64 },
+    { x: 220, y: 100, width: 184, height: 64 },
+  ]);
+  suite.check('左右夹住 → 仍然给出不重叠的位置', crowded !== null && crowded !== undefined, JSON.stringify(crowded));
+
+  // 无论如何，返回的位置与所有邻居都不相交
+  const obstacles = [
+    { x: 0, y: 0, width: 184, height: 64 },
+    { x: 196, y: 0, width: 184, height: 64 },
+    { x: 0, y: 76, width: 184, height: 64 },
+  ];
+  const settled = api.settleCardPosition({ x: 20, y: 20 }, box, obstacles);
+  const clear = settled
+    ? obstacles.every(
+        (other) =>
+          Math.min(settled.x + box.width, other.x + other.width) - Math.max(settled.x, other.x) <= 0 ||
+          Math.min(settled.y + box.height, other.y + other.height) - Math.max(settled.y, other.y) <= 0,
+      )
+    : true;
+  suite.check('分离结果与所有邻居都不相交', clear, JSON.stringify(settled));
 }
 
 suite.end();

@@ -3688,6 +3688,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 /* 悬停追踪：与指针所指卡片相连的一切保持明亮，其余淡出，结构才浮出来。 */
 .dsh-pins-map-node{transition:opacity 140ms ease,border-color 140ms ease,background 140ms ease}
 .dsh-pins-map-node.is-dim{opacity:.26}
+.dsh-pins-map-node.is-dragging{cursor:grabbing;z-index:3;transition:none;
+  border-color:var(--dsw-alias-brand-primary)}
 .dsh-pins-map-edge{transition:stroke-opacity 140ms ease,stroke 140ms ease}
 .dsh-pins-map-edge.is-lit{stroke:var(--dsw-alias-brand-primary);stroke-opacity:.9}
 .dsh-pins-map-edge.is-dim{stroke-opacity:.1}
@@ -8584,6 +8586,52 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     }
 
     /**
+     * Push a dragged card out of its neighbours.
+     *
+     * The map promises that no two cards overlap: free dragging plus "the layout will sort it out"
+     * is how a graph turns into a pile. Separation moves along the axis with the smaller overlap,
+     * to whichever adjacent slot has room, for a bounded number of rounds; when no position without
+     * an overlap is found the caller keeps the previous position instead of accepting one.
+     *
+     * @param candidate - where the pointer left the card.
+     * @param box - the card size.
+     * @param obstacles - the other cards (and the fixed centre, in the drilled view).
+     * @returns a non-overlapping position, or null when there is no room.
+     */
+    function settleCardPosition(candidate, box, obstacles, options) {
+      const gap = Number.isFinite(options?.gap) ? options.gap : 12;
+      const rounds = Number.isFinite(options?.rounds) ? options.rounds : 12;
+      let x = Math.max(0, Number(candidate?.x) || 0);
+      let y = Math.max(0, Number(candidate?.y) || 0);
+      const list = Array.isArray(obstacles) ? obstacles : [];
+      for (let round = 0; round < rounds; round += 1) {
+        let moved = false;
+        for (const other of list) {
+          const overlapX = Math.min(x + box.width + gap, other.x + other.width + gap) - Math.max(x, other.x);
+          const overlapY = Math.min(y + box.height + gap, other.y + other.height + gap) - Math.max(y, other.y);
+          if (overlapX <= 0 || overlapY <= 0) continue;
+          if (overlapX < overlapY) {
+            const choices = [other.x - box.width - gap, other.x + other.width + gap].filter((value) => value >= 0);
+            if (choices.length === 0) return null;
+            x = choices.sort((left, right) => Math.abs(left - x) - Math.abs(right - x))[0];
+          } else {
+            const choices = [other.y - box.height - gap, other.y + other.height + gap].filter((value) => value >= 0);
+            if (choices.length === 0) return null;
+            y = choices.sort((left, right) => Math.abs(left - y) - Math.abs(right - y))[0];
+          }
+          moved = true;
+        }
+        if (!moved) break;
+      }
+      for (const other of list) {
+        const overlapX = Math.min(x + box.width, other.x + other.width) - Math.max(x, other.x);
+        const overlapY = Math.min(y + box.height, other.y + other.height) - Math.max(y, other.y);
+        if (overlapX > 0 && overlapY > 0) return null;
+      }
+      return { x, y };
+    }
+
+    /**
      * Deterministic layout for the conversation map: a grid, in the order the caller passes.
      *
      * Never a force simulation. With as few edges as this data produces, a physics layout would
@@ -8673,6 +8721,13 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const [view, setView] = React.useState({ k: 1, x: 0, y: 0 });
       const [dragging, setDragging] = React.useState(false);
       const [hovered, setHovered] = React.useState(null);
+      // Offsets are deliberately in memory only: where a card was dropped is not a fact worth
+      // persisting, and the default grid is what the next visit should start from.
+      const [offsets, setOffsets] = React.useState({});
+      const [dragPos, setDragPos] = React.useState(null);
+      const dragNodeRef = React.useRef(null);
+      const dragPosRef = React.useRef(null);
+      const suppressClickRef = React.useRef(false);
       const [size, setSize] = React.useState({ width: 0, height: 0 });
       const bodyRef = React.useRef(null);
       const dragRef = React.useRef(null);
@@ -8717,6 +8772,73 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         const lit = edge.a === hovered || edge.b === hovered;
         return lit ? 'dsh-pins-map-edge is-lit' : 'dsh-pins-map-edge is-dim';
       };
+      const layerLayout = () => (pinGraph ? pinLayout : mapLayout);
+      const layerNodes = pinGraph ? pinNodes : mapNodes;
+      const layerBox = (pinGraph ? pinLayout?.box : mapLayout.box) ?? null;
+      const positionOf = (id) => {
+        const base = layerLayout()?.positions?.get(id) ?? null;
+        if (!base) return null;
+        if (dragPos && dragPos.id === id) return { x: dragPos.x, y: dragPos.y };
+        const offset = offsets[id];
+        return offset ? { x: base.x + offset.x, y: base.y + offset.y } : base;
+      };
+      const fitView = () => {
+        if (size.width <= 0 || size.height <= 0) return;
+        const world = layerLayout();
+        if (!world) return;
+        const k = Math.max(0.35, Math.min(1, (size.width - 32) / world.width, (size.height - 32) / world.height));
+        setView({ k, x: (size.width - world.width * k) / 2, y: (size.height - world.height * k) / 2 });
+      };
+      const startNodeDrag = (event, id) => {
+        if (event.button !== 0) return;
+        const origin = positionOf(id);
+        if (!origin) return;
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        dragNodeRef.current = { id, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, origin, moved: false };
+      };
+      const moveNodeDrag = (event) => {
+        const current = dragNodeRef.current;
+        if (!current || current.pointerId !== event.pointerId) return;
+        const dx = (event.clientX - current.startX) / view.k;
+        const dy = (event.clientY - current.startY) / view.k;
+        if (!current.moved && Math.abs(event.clientX - current.startX) + Math.abs(event.clientY - current.startY) > 3) {
+          current.moved = true;
+        }
+        if (!current.moved) return;
+        const next = { x: current.origin.x + dx, y: current.origin.y + dy };
+        dragPosRef.current = next;
+        setDragPos({ id: current.id, ...next });
+      };
+      const endNodeDrag = (event) => {
+        const current = dragNodeRef.current;
+        if (!current || current.pointerId !== event.pointerId) return;
+        dragNodeRef.current = null;
+        const preview = dragPosRef.current;
+        dragPosRef.current = null;
+        setDragPos(null);
+        if (!current.moved || !preview) return;
+        // A drag ends with a click; that click must not also drill in or jump somewhere.
+        suppressClickRef.current = true;
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 0);
+        const box = layerBox;
+        const base = layerLayout()?.positions?.get(current.id) ?? null;
+        if (!box || !base) return;
+        const others = [];
+        for (const node of layerNodes) {
+          if (node.id === current.id) continue;
+          const position = positionOf(node.id);
+          if (position) others.push({ x: position.x, y: position.y, width: box.width, height: box.height });
+        }
+        if (pinGraph && pinLayout) {
+          others.push({ x: pinLayout.center.x, y: pinLayout.center.y, width: pinLayout.center.width, height: pinLayout.center.height });
+        }
+        const settled = settleCardPosition(preview, box, others);
+        if (!settled) return;
+        setOffsets((map) => ({ ...map, [current.id]: { x: settled.x - base.x, y: settled.y - base.y } }));
+      };
+      const arrange = () => setOffsets({});
       React.useEffect(() => {
         const body = bodyRef.current;
         if (!body) return undefined;
@@ -8792,26 +8914,43 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           setHovered(null);
         }
       };
-      const activateChatView = (targetId, frames) => {
-        window.requestAnimationFrame(() => {
-          let binding = null;
+      /**
+       * Bring the target Session's chat view back.
+       *
+       * `uiWorkspace.openSession` is asynchronous: it schedules a navigation, and the session is
+       * only current afterwards. Activating before that point is undone by the host restoring the
+       * Session's remembered view — which is why a conversation that had been left on this map
+       * stayed on it. So wait for `sessions.list.current === target`, then activate chat a few
+       * frames in a row to land after the restore.
+       */
+      const activateChatView = (targetId) => {
+        let waited = 0;
+        const waitForSwitch = () => {
+          let current = '';
           try {
-            binding = context?.get?.('uiConversation')?.binding?.(targetId) ?? null;
+            current = String(context?.get?.('sessions')?.list?.getSnapshot?.()?.current ?? '');
           } catch (error) {
-            console.warn('[dsh-pins] 取会话视图失败', error);
+            current = '';
+          }
+          if (current !== String(targetId) && waited < 120) {
+            waited += 1;
+            window.requestAnimationFrame(waitForSwitch);
             return;
           }
-          if (binding && typeof binding.activate === 'function') {
+          let left = 3;
+          const activate = () => {
             try {
-              binding.activate('chat');
+              const binding = context?.get?.('uiConversation')?.binding?.(targetId) ?? null;
+              if (binding && typeof binding.activate === 'function') binding.activate('chat');
             } catch (error) {
               console.warn('[dsh-pins] 切换会话视图失败', error);
             }
-          }
-          // The host restores the Session's remembered view while it switches; a single call
-          // issued before that restore is undone by it. Two more attempts land after the switch.
-          if (frames > 1) activateChatView(targetId, frames - 1);
-        });
+            left -= 1;
+            if (left > 0) window.requestAnimationFrame(activate);
+          };
+          activate();
+        };
+        window.requestAnimationFrame(waitForSwitch);
       };
       const openConversation = (targetId) => {
         if (typeof targetId !== 'string' || targetId === '') return false;
@@ -8822,13 +8961,14 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           console.error('[dsh-pins] 取 uiWorkspace 失败', error);
         }
         if (!service || typeof service.openSession !== 'function') {
-          announce('当前宿主没有提供切换对话的接口', 'error');
+          // The map lives in the conversation area; the panel's notice surface may not be mounted.
+          announceHere('当前宿主没有提供切换对话的接口', 'error');
           return false;
         }
         service.openSession(targetId);
         // The host remembers one view per Session; force the chat view for the target, or a
         // session last seen on this map would open right back here instead of at its passage.
-        activateChatView(targetId, 3);
+        activateChatView(targetId);
         return true;
       };
       const jumpToPassage = (pin) => {
@@ -8845,7 +8985,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             console.error('[dsh-pins] 跳回原文失败', error);
           }
           if (verdict === 'missing') {
-            announce('这条消息还没加载进当前窗口：先向上滚动加载历史，再点一次。', 'error');
+            announceHere('这条消息还没加载进当前窗口：先向上滚动加载历史，再点一次。', 'error');
           }
         });
       };
@@ -8910,6 +9050,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       }
       head.push(
         h('span', { key: 'spacer', className: 'dsh-pins-map-spacer' }),
+        // Dragging is free-form, so it needs two ways back: tidy the cards, and re-fit the view.
+        h('button', { key: 'arrange', type: 'button', className: 'dsh-pins-map-tool', onClick: arrange }, '整理'),
+        h('button', { key: 'fit', type: 'button', className: 'dsh-pins-map-tool', onClick: fitView }, '适应窗口'),
         h('button', { key: 'reset', type: 'button', className: 'dsh-pins-map-tool', onClick: () => setView({ k: 1, x: 0, y: 0 }) }, '重置'),
       );
       if (mapGraph.nodes.length === 0) {
@@ -8971,22 +9114,27 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             });
       const cards = pinGraph
         ? pinNodes.map((node) => {
-            const position = pinLayout.positions.get(node.id);
+            const position = positionOf(node.id);
             if (!position) return null;
             const excerpt = node.text.replace(/\s+/g, ' ').trim().slice(0, 22) || '（无正文）';
             return h(
               'div',
               {
                 key: node.id,
-                className: `dsh-pins-map-node is-pin${hovered === node.id ? ' is-hover' : ''}${dimmed(node.id) ? ' is-dim' : ''}`,
+                className: `dsh-pins-map-node is-pin${hovered === node.id ? ' is-hover' : ''}${dimmed(node.id) ? ' is-dim' : ''}${dragPos?.id === node.id ? ' is-dragging' : ''}`,
                 style: { left: position.x, top: position.y, width: pinLayout.box.width, height: pinLayout.box.height },
                 onPointerEnter: () => setHovered(node.id),
                 onPointerLeave: () => setHovered((current) => (current === node.id ? null : current)),
+                onPointerDown: (event) => startNodeDrag(event, node.id),
+                onPointerMove: moveNodeDrag,
+                onPointerUp: endNodeDrag,
+                onPointerCancel: endNodeDrag,
                 onClick: (event) => {
                   event.stopPropagation();
+                  if (suppressClickRef.current) return;
                   jumpToPassage(pinById.get(node.id));
                 },
-                title: `${node.text.slice(0, 80)}${node.text.length > 80 ? '…' : ''}`,
+                'aria-label': node.text.slice(0, 120),
               },
               h('b', null, excerpt),
               node.tags.length > 0
@@ -8995,18 +9143,27 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             );
           })
         : mapNodes.map((node) => {
-            const position = mapLayout.positions.get(node.id);
+            const position = positionOf(node.id);
+            if (!position) return null;
             return h(
               'div',
               {
                 key: node.id,
-                className: `dsh-pins-map-node is-conversation${dimmed(node.id) ? ' is-dim' : ''}`,
+                className: `dsh-pins-map-node is-conversation${dimmed(node.id) ? ' is-dim' : ''}${dragPos?.id === node.id ? ' is-dragging' : ''}`,
                 'data-current': node.id === sessionId ? '' : undefined,
                 onPointerEnter: () => setHovered(node.id),
                 onPointerLeave: () => setHovered((current) => (current === node.id ? null : current)),
+                onPointerDown: (event) => startNodeDrag(event, node.id),
+                onPointerMove: moveNodeDrag,
+                onPointerUp: endNodeDrag,
+                onPointerCancel: endNodeDrag,
                 style: { left: position.x, top: position.y, width: mapLayout.box.width, height: mapLayout.box.height },
-                onClick: () => drillInto(node.id),
-                title: `${node.title || node.id} · 固定 ${node.pinCount} 条（点击查看它的片段）`,
+                onClick: (event) => {
+                  event.stopPropagation();
+                  if (suppressClickRef.current) return;
+                  drillInto(node.id);
+                },
+                'aria-label': `${node.title || node.id}，固定 ${node.pinCount} 条`,
               },
               h('b', null, node.title || '未命名对话'),
               h('span', null, `固定 ${node.pinCount} 条`),
@@ -9052,7 +9209,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                     },
                     onClick: () => openConversation(focus),
                     role: 'button',
-                    title: '打开这个对话',
+                    'aria-label': '打开这个对话',
                   },
                   h('b', null, focusTitle),
                   h('span', null, `${pinGraph.nodes.length} 条固定`),
