@@ -8719,9 +8719,32 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      */
     function jumpWhenMounted(pin, context) {
       const rowKey = pin?.anchor?.flowKey;
+      const rowAt = () => (typeof rowKey === 'string' && rowKey !== '' ? findFlowRow(rowKey) : null);
       const mounted = () =>
         typeof rowKey === 'string' && rowKey !== '' ? findFlowRow(rowKey, { includeHidden: true }) : null;
-      let waited = 0;
+      /** Whether the passage (or at least its row) currently sits inside the scroll viewport. */
+      const inView = () => {
+        const row = rowAt() ?? mounted();
+        if (!row) return false;
+        let target = row;
+        try {
+          const located = locateQuote(row, pin);
+          if (located?.range) target = located.range;
+        } catch (error) {
+          /* the row may be mid-render; its own box is enough */
+        }
+        let box = null;
+        try {
+          box = target.getBoundingClientRect();
+        } catch (error) {
+          return false;
+        }
+        if (!box || (box.height === 0 && box.width === 0)) return false;
+        const scroller = findScroller();
+        if (!scroller) return box.top >= 0 && box.bottom <= window.innerHeight;
+        const area = scroller.getBoundingClientRect();
+        return box.bottom > area.top + 8 && box.top < area.bottom - 8;
+      };
       const watchPaging = (frames) => {
         if (frames <= 0) {
           announceHere('这条消息还没加载进当前窗口：先向上滚动加载历史，再点一次。', 'error');
@@ -8732,9 +8755,23 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           watchPaging(frames - 1);
         });
       };
+      // The host restores the chat's own scroll position while it mounts. Give that a couple of
+      // frames first; if it still lands after our jump, `inView` catches it and the jump repeats.
+      const settle = (attempts) => {
+        window.requestAnimationFrame(() => {
+          window.requestAnimationFrame(() => {
+            jumpToPin(pin, context);
+            if (attempts <= 0) return;
+            window.setTimeout(() => {
+              if (!inView()) settle(attempts - 1);
+            }, 320);
+          });
+        });
+      };
+      let waited = 0;
       const step = () => {
         if (mounted()) {
-          jumpToPin(pin, context);
+          settle(2);
           return;
         }
         if (waited < 120) {
