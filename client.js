@@ -8705,8 +8705,57 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      * `uiWorkspace.openSession` selects the Session, `uiConversation.binding(id).activate('chat')`
      * brings its chat view back, and `jumpToPin` finds the passage once its row is mounted.
      */
+    /** Set when a cross-Session jump is waiting for the view slot to re-render for its target. */
+    let pendingChatTarget = '';
+
+    /**
+     * Jump once the passage's row exists.
+     *
+     * The host renders only the active conversation view, so while the map is on screen the
+     * transcript is not in the DOM at all — calling jumpToPin immediately made every click report
+     * "not loaded" while the view switch was simply still in progress. Wait (up to ~2s) for the
+     * row, then jump. If it never appears, run the jump anyway because it may page history, and
+     * only report failure after paging has had its own window to succeed.
+     */
+    function jumpWhenMounted(pin, context) {
+      const rowKey = pin?.anchor?.flowKey;
+      const mounted = () =>
+        typeof rowKey === 'string' && rowKey !== '' ? findFlowRow(rowKey, { includeHidden: true }) : null;
+      let waited = 0;
+      const watchPaging = (frames) => {
+        if (frames <= 0) {
+          announceHere('这条消息还没加载进当前窗口：先向上滚动加载历史，再点一次。', 'error');
+          return;
+        }
+        window.requestAnimationFrame(() => {
+          if (mounted()) return;
+          watchPaging(frames - 1);
+        });
+      };
+      const step = () => {
+        if (mounted()) {
+          jumpToPin(pin, context);
+          return;
+        }
+        if (waited < 120) {
+          waited += 1;
+          window.requestAnimationFrame(step);
+          return;
+        }
+        let verdict = 'missing';
+        try {
+          verdict = jumpToPin(pin, context);
+        } catch (error) {
+          console.error('[dsh-pins] 跳回原文失败', error);
+        }
+        if (verdict !== 'missing') return;
+        watchPaging(120);
+      };
+      window.requestAnimationFrame(step);
+    }
+
     function PinsMapView(props) {
-      const { sessionId, context } = props ?? {};
+      const { sessionId, context, openView } = props ?? {};
       const [revision, setRevision] = React.useState(0);
       React.useEffect(() => {
         const bump = () => setRevision((value) => value + 1);
@@ -8851,6 +8900,15 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         observer?.observe(body);
         return () => observer?.disconnect();
       }, [focus]);
+      React.useEffect(() => {
+        if (pendingChatTarget === '' || pendingChatTarget !== String(sessionId ?? '')) return;
+        pendingChatTarget = '';
+        try {
+          openView?.('chat', '');
+        } catch (error) {
+          console.warn('[dsh-pins] 切换视图失败', error);
+        }
+      }, [sessionId, openView]);
       const fittedFor = React.useRef(undefined);
       React.useEffect(() => {
         if (size.width <= 0 || size.height <= 0) return;
@@ -8970,28 +9028,34 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           return false;
         }
         service.openSession(targetId);
-        // The host remembers one view per Session; force the chat view for the target, or a
-        // session last seen on this map would open right back here instead of at its passage.
-        activateChatView(targetId);
+        if (String(targetId) === String(sessionId ?? '')) {
+          // Same Session: use the host's own view switch, the same call its tab buttons make.
+          // `binding.activate` alone did not move the view in practice.
+          if (typeof openView === 'function') {
+            try {
+              openView('chat', '');
+            } catch (error) {
+              console.warn('[dsh-pins] 切换视图失败', error);
+              activateChatView(targetId);
+            }
+          } else {
+            activateChatView(targetId);
+          }
+        } else {
+          // Cross-Session: the slot re-renders for the target, and the effect below switches it
+          // there with that Session's own `openView`. The polling version stays as a fallback
+          // for hosts that keep one instance instead of remounting the slot.
+          pendingChatTarget = String(targetId);
+          activateChatView(targetId);
+        }
         return true;
       };
       const jumpToPassage = (pin) => {
         if (!pin) return;
         if (!openConversation(focus ?? sessionId ?? '')) return;
-        // The row is not mounted yet; jumpToPin pages history and retries on its own. Its
-        // immediate verdict is still "missing" when the message has to be paged in, and that is
-        // exactly the case a silent click is worst: say the same thing the card says.
-        window.requestAnimationFrame(() => {
-          let verdict = 'missing';
-          try {
-            verdict = jumpToPin(pin, context);
-          } catch (error) {
-            console.error('[dsh-pins] 跳回原文失败', error);
-          }
-          if (verdict === 'missing') {
-            announceHere('这条消息还没加载进当前窗口：先向上滚动加载历史，再点一次。', 'error');
-          }
-        });
+        // The passage's row only exists once the chat view is on screen again; waiting for it is
+        // what keeps a successful jump from announcing "not loaded" during the switch.
+        jumpWhenMounted(pin, context);
       };
       const drillInto = (id) => {
         setFocus(id);
