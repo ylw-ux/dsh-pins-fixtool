@@ -3070,8 +3070,11 @@ window.__ModuleLoader__.load({
 /* A query container so the expanded cap can be a share of the LIST viewport rather
    than of the window: the right column is often shorter than the window, and viewport
    units would then allow a card taller than the list itself. */
-.dsh-pins-root .scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:8px;
+.dsh-pins-root .scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 8px 8px;
   container-type:size;scrollbar-width:thin;scrollbar-color:var(--dsw-alias-scrollbar-bg-l2) transparent}
+.dsh-pins-root .scroll>.group-block:first-child,
+.dsh-pins-root .scroll>.dsh-pins-card:first-child,
+.dsh-pins-root .scroll>.summary-card:first-child{margin-top:8px}
 /* 一个对话一节：标题是节顶的一条通栏，左右与顶部都撑满（由节的圆角裁切），下面是卡片区。
    不做粘性覆盖——覆盖层透出的问题来自半透明 hover 与内边距，通栏标题不需要覆盖任何东西。
    当前对话用蓝条 + 蓝色描边标出。 */
