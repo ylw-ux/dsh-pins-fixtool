@@ -79,6 +79,14 @@ const suite = createSuite('流式结束语义');
   const cut = await run([event({ choices: [{ delta: { content: '被截断的正文' }, finish_reason: 'length' }] }), DONE]);
   suite.check('finish_reason=length → 报"输出被截断"', !cut.ok && /截断/.test(cut.error), JSON.stringify(cut));
 
+  // 思考型模型把额度烧完时正文可能是空的：结论必须是"截断"（与不流式路径一致），
+  // 而不是"流式响应为空"——后者没有指向任何下一步动作。
+  const emptyCut = await run([event({ choices: [{ delta: {}, finish_reason: 'length' }] }), DONE]);
+  suite.check('空正文 + finish=length → 报截断而不是"为空"', !emptyCut.ok && /截断/.test(emptyCut.error), JSON.stringify(emptyCut));
+
+  const emptyStop = await run([event({ choices: [{ delta: {}, finish_reason: 'stop' }] }), DONE]);
+  suite.check('空正文 + 正常收尾 → 报"流式响应为空"', !emptyStop.ok && /流式响应为空/.test(emptyStop.error), JSON.stringify(emptyStop));
+
   const anthropic = await run(
     [
       event({ type: 'content_block_delta', delta: { type: 'text_delta', text: '先说' } }),

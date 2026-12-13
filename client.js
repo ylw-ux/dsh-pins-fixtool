@@ -6966,15 +6966,18 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const tail = decoder.decode();
       if (tail !== '') buffer += tail;
       if (buffer !== '') handleLine(buffer);
-      if (out.trim() === '') throw new Error('模型没有返回正文（流式响应为空）');
       // A stream that stops with no finish_reason and no terminal marker is a dropped connection,
       // not an answer: the text looks complete and the summary would record half of it silently.
+      // These verdicts come before the empty-body one: a thinking model that burns the whole
+      // budget reports "truncated", not "empty", which is the same thing the non-streaming path
+      // says — and it is the diagnosis the user can act on.
       if (finish === '' && !terminal) {
         throw new Error('连接在收到结束标记之前断开了：这次输出可能不完整，请重试；若反复出现，检查网关是否支持流式返回');
       }
       if (finish !== '' && !STREAM_TERMINAL_FINISH.has(finish)) {
         throw new Error(`输出被截断（finish_reason: ${finish}）：把「输出上限」调大，或换用非思考模型（例如 deepseek-chat）`);
       }
+      if (out.trim() === '') throw new Error('模型没有返回正文（流式响应为空）');
       if (bad > 0) {
         // Partial success is still worth keeping, but the warning travels with the body — a note
         // that only flashed in the modal would be gone the moment the summary is saved.
