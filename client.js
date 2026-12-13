@@ -5273,6 +5273,11 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      * @returns a message describing what happened, for the panel's notice.
      */
     async function exportOutline(input) {
+      if (input?.mode === 'summaries') {
+        // The summaries view has no export of its own; exporting the pin list under that label
+        // would hand the user a different file than the view they are looking at.
+        return { ok: false, message: '总结视图暂时不支持导出' };
+      }
       try {
         const stamp = new Date();
         const pad = (value) => String(value).padStart(2, '0');
@@ -10863,6 +10868,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         // Selection only exists in 「全部」: every card there belongs to a visible group, so a
         // tick can never hide behind a view the user just left.
         if (next !== 'all') setSelectionActive(false);
+        if (next === 'summaries') setCreating(false);
       };
 
       /**
@@ -11009,7 +11015,11 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           h('button', { type: 'button', 'data-on': mode === 'all' ? '' : undefined, onClick: () => switchMode('all') }, '全部'),
           h('button', { type: 'button', 'data-on': mode === 'summaries' ? '' : undefined, onClick: () => switchMode('summaries') }, '总结'),
         ),
-        h(
+        // The pin search does not filter the summary list, so in that view it is not shown: a
+        // control that cannot change what is on screen is worse than no control.
+        mode === 'summaries'
+          ? null
+          : h(
           'div',
           { className: 'search' },
           h('input', {
@@ -11039,7 +11049,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           h(
             'span',
             { className: 'count' },
-            mode === 'summaries' ? `${summaryStore.items().length} 条` : mode === 'all' ? `${overviewCount} 条` : `${sessionId ? store.count(sessionId) : 0} 条`,
+            mode === 'all' ? `${overviewCount} 条` : `${sessionId ? store.count(sessionId) : 0} 条`,
           ),
         ),
         selecting
@@ -11065,7 +11075,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               h('button', { type: 'button', className: 'tool', onClick: generateSummary }, '生成总结'),
               h('button', { type: 'button', className: 'tool', onClick: () => setSelectionActive(false) }, '取消'),
             )
-          : h(
+          : mode === 'summaries'
+            ? null
+            : h(
           'div',
           { className: 'tools' },
           // Folding every group at once, the way a file tree does: with many Sessions,
@@ -11143,14 +11155,14 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             '标签',
           ),
         ),
-        creating
+        creating && mode !== 'summaries'
           ? h(TagCreator, {
               vocabulary: tagVocabulary(),
               onCreated: (name) => store.addExtraTag(name),
               onClose: () => setCreating(false),
             })
           : null,
-        tags.length > 0
+        mode !== 'summaries' && tags.length > 0
           ? h(
               'div',
               { className: 'tagbar' },
@@ -11187,7 +11199,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 : null,
             )
           : null,
-        tags.length > 0
+        mode !== 'summaries' && tags.length > 0
           ? h(PanelTagManager, {
               // Scope-aware: the overview manages tags of every Session, the
               // per-Session view only its own — deleting from here must not silently
