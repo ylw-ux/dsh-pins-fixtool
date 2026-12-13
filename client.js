@@ -9291,8 +9291,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         // back before paint, or the card would flicker back to where it started.
         const state = movingRef.current;
         if (!state) return;
-        writeCardAt(state.el, state.x, state.y);
-        paintGestureLines(state);
+        // paintGesture, not just the card: a commit re-renders the neighbours at their base
+        // positions too, and the next animation frame should not have to recover from a snap.
+        paintGesture();
       });
       React.useEffect(
         () => () => {
