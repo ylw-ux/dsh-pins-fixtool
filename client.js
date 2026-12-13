@@ -3072,25 +3072,24 @@ window.__ModuleLoader__.load({
    units would then allow a card taller than the list itself. */
 .dsh-pins-root .scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:8px;
   container-type:size;scrollbar-width:thin;scrollbar-color:var(--dsw-alias-scrollbar-bg-l2) transparent}
-/* 一个对话一节：外层是深浅交替的分节，标题是节内独立的小盒子。
-   不做粘性覆盖：覆盖时必须用不透明背景，而 hover 的浅灰底一旦半透明，下面的内容就会透出来；
-   标题独立成盒后既不遮挡内容，也不需要为 hover 猜一个不透明色。当前对话用蓝条 + 蓝色描边标出。 */
-.dsh-pins-root .group-block{display:flex;flex-direction:column;gap:6px;margin:0 0 10px;
-  padding:6px 8px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);
-  background:var(--dsw-alias-bg-layer-1)}
+/* 一个对话一节：标题是节顶的一条通栏，左右与顶部都撑满（由节的圆角裁切），下面是卡片区。
+   不做粘性覆盖——覆盖层透出的问题来自半透明 hover 与内边距，通栏标题不需要覆盖任何东西。
+   当前对话用蓝条 + 蓝色描边标出。 */
+.dsh-pins-root .group-block{display:flex;flex-direction:column;margin:0 0 10px;padding:0;
+  border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);
+  background:var(--dsw-alias-bg-layer-1);overflow:hidden}
 .dsh-pins-root .group-block[data-parity="1"]{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 72%,var(--dsw-alias-bg-layer-1))}
 .dsh-pins-root .group-block[data-current]{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 30%,var(--dsw-alias-border-l1))}
 .dsh-pins-root .group-block>.group{display:flex;align-items:center;gap:6px;white-space:normal;cursor:pointer;
-  margin:0;padding:6px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);
-  background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);
-  transition:border-color 140ms ease,color 140ms ease}
+  margin:0;padding:8px 10px;border:0;border-bottom:1px solid var(--dsw-alias-border-l1);
+  border-radius:0;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);
+  transition:color 140ms ease}
 .dsh-pins-root .group-block[data-parity="1"]>.group{background:var(--dsw-alias-bg-overlay)}
-.dsh-pins-root .group-block[data-current]>.group{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 28%,var(--dsw-alias-border-l2));
-  background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 7%,var(--dsw-alias-bg-overlay))}
-.dsh-pins-root .group-block>.group:hover{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
-.dsh-pins-root .group-block[data-current]>.group:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,var(--dsw-alias-border-l2))}
+.dsh-pins-root .group-block[data-current]>.group{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 7%,var(--dsw-alias-bg-overlay));
+  border-bottom-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 22%,var(--dsw-alias-border-l1))}
+.dsh-pins-root .group-block>.group:hover{color:var(--dsw-alias-label-primary)}
 .dsh-pins-root .group-block>.group:focus-visible{outline:none;
-  box-shadow:0 0 0 2px color-mix(in srgb,var(--dsw-alias-state-business-primary) 32%,transparent)}
+  box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,transparent)}
 .dsh-pins-root .group-mark{flex:none;width:3px;height:14px;border-radius:2px;background:var(--dsw-alias-border-l2)}
 .dsh-pins-root .group-block[data-current] .group-mark{background:var(--dsw-alias-state-business-primary)}
 .dsh-pins-root .group-fold{flex:none;width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;
@@ -3106,8 +3105,8 @@ window.__ModuleLoader__.load({
 .dsh-pins-root .group-why{flex:none;padding:1px 6px;border-radius:999px;
   background:var(--dsw-alias-interactive-bg-hover-solid);color:var(--dsw-alias-label-tertiary);
   font-size:var(--dsw-font-xxxs-11-font-size,11px);font-weight:400;line-height:16px}
-.dsh-pins-root .group-body{display:flex;flex-direction:column;padding:0}
-.dsh-pins-root .group-block.is-folded{padding-bottom:6px}
+.dsh-pins-root .group-body{display:flex;flex-direction:column;padding:8px}
+.dsh-pins-root .group-block.is-folded>.group{border-bottom-color:transparent}
 .dsh-pins-root .group-body>.dsh-pins-card:last-child{margin-bottom:0}
 .dsh-pins-root .group-block.is-pulse{animation:dsh-pins-group-pulse 1.4s ease-out}
 @keyframes dsh-pins-group-pulse{
