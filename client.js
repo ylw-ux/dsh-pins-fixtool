@@ -3638,7 +3638,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
   .dsh-pins-return,.dsh-pins-card,.dsh-pins-card .txt,.dsh-pins-card[data-open] .txt.is-open,
   .dsh-pins-bar input,.dsh-pins-root .search input,.dsh-pins-card .tagrow input{transition:none}
   .dsh-pins-card.is-pulse,.dsh-pins-card.is-fresh,.dsh-pins-root .group-block.is-pulse,
-  .dsh-pins-note,[data-dsh-pins-flash]{animation:none}
+  .dsh-pins-note,[data-dsh-pins-flash],.dsh-pins-map-node,.dsh-pins-map-edge{animation:none}
   .dsh-pins-card.is-fresh{border-color:var(--dsw-alias-brand-primary);
     background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent)}
   [data-dsh-pins-flash]{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent)}}
@@ -3679,7 +3679,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 .dsh-pins-map-empty p{margin:0;line-height:1.6}
 
 /* 钻取层：中间是对话本身，四周是它的片段。只有卡片可点，空白处点击回到上一层。 */
-.dsh-pins-map-node.is-conversation,.dsh-pins-map-node.is-pin{cursor:pointer}
+.dsh-pins-map-node.is-conversation,.dsh-pins-map-node.is-pin{cursor:grab}
+.dsh-pins-map-node.is-conversation:active,.dsh-pins-map-node.is-pin:active{cursor:grabbing}
 .dsh-pins-map-node.is-pin{padding:0 10px;gap:2px}
 .dsh-pins-map-node.is-pin b{font:var(--dsw-font-xxs-12-font-size,12px);font-weight:500}
 .dsh-pins-map-node.is-hover{border-color:var(--dsw-alias-brand-primary);
@@ -3697,6 +3698,13 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 .dsh-pins-map-pop b{display:block;font-weight:600;line-height:1.5;white-space:normal}
 .dsh-pins-map-pop-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;color:var(--dsw-alias-label-tertiary)}
 .dsh-pins-map-pop-hint{margin-top:6px;color:var(--dsw-alias-brand-primary)}
+
+/* 入场：一次性淡入。位置仍由网格/环决定，动画只碰透明度——不参与任何坐标计算，
+   所以"同数据两次打开位置一致"不受影响。 */
+@keyframes dsh-pins-map-in{from{opacity:0}to{opacity:1}}
+@keyframes dsh-pins-map-edge-in{from{stroke-opacity:0}to{stroke-opacity:1}}
+.dsh-pins-map-node{animation:dsh-pins-map-in 180ms ease-out}
+.dsh-pins-map-edge{animation:dsh-pins-map-edge-in 220ms ease-out}
 
 /* 悬停追踪：与指针所指卡片相连的一切保持明亮，其余淡出，结构才浮出来。 */
 .dsh-pins-map-node{transition:opacity 140ms ease,border-color 140ms ease,background 140ms ease}
