@@ -3663,7 +3663,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 .dsh-pins-map-world{position:absolute;left:0;top:0;transform-origin:0 0}
 .dsh-pins-map-edges{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
 .dsh-pins-map-edge{stroke:var(--dsw-alias-border-l2);fill:none}
-.dsh-pins-map-node{position:absolute;display:flex;flex-direction:column;justify-content:center;gap:3px;
+.dsh-pins-map-node{position:absolute;left:0;top:0;display:flex;flex-direction:column;justify-content:center;gap:3px;
   padding:0 12px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);
   border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-overlay);
   box-shadow:var(--dsw-elevation-prominent);overflow:hidden;user-select:none}
@@ -3701,7 +3701,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 /* 悬停追踪：与指针所指卡片相连的一切保持明亮，其余淡出，结构才浮出来。 */
 .dsh-pins-map-node{transition:opacity 140ms ease,border-color 140ms ease,background 140ms ease}
 .dsh-pins-map-node.is-dim{opacity:.26}
-.dsh-pins-map-node.is-dragging{cursor:grabbing;z-index:3;transition:none;
+.dsh-pins-map-node.is-dragging{cursor:grabbing;z-index:3;transition:none;will-change:transform;
   border-color:var(--dsw-alias-brand-primary)}
 .dsh-pins-map-edge{transition:stroke-opacity 140ms ease,stroke 140ms ease}
 .dsh-pins-map-edge.is-lit{stroke:var(--dsw-alias-brand-primary);stroke-opacity:.9}
@@ -8612,6 +8612,85 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       );
     }
 
+    /** How far a neighbour is allowed to be pushed, in world pixels. */
+    const NEIGHBOR_AMPLITUDE = 16;
+
+    /**
+     * The visual displacement of one neighbour while a card is dragged.
+     *
+     * Direction: away from the dragged card, from the neighbour's own base position. Magnitude:
+     * ramps with the drag distance (so a nudge barely moves anything), falls off with distance and
+     * is scaled by the settle decay afterwards. This is a *drawing* offset — it never touches the
+     * committed layout, so "your cards stay where you put them" survives it.
+     */
+    function neighborDisplacement(dx, dy, options) {
+      const amplitude = Number.isFinite(options?.amplitude) ? options.amplitude : NEIGHBOR_AMPLITUDE;
+      const dragDistance = Number.isFinite(options?.dragDistance) ? options.dragDistance : 0;
+      const scale = Number.isFinite(options?.scale) ? options.scale : 1;
+      const length = Math.hypot(Number(dx) || 0, Number(dy) || 0);
+      if (length === 0 || amplitude === 0 || scale <= 0) return { dx: 0, dy: 0 };
+      const progress = Math.min(1, Math.max(0, dragDistance) / 120);
+      const falloff = 1 / (1 + length / 400);
+      const magnitude = amplitude * progress * falloff * scale;
+      return { dx: ((Number(dx) || 0) / length) * magnitude, dy: ((Number(dy) || 0) / length) * magnitude };
+    }
+
+    /**
+     * One frame of the drag spring.
+     *
+     * Deliberately a pure function: the probe runs it thousands of times without a browser, and
+     * the component keeps all of its state in a ref. `dtFrames` is the frame delta normalised to
+     * 60fps, so a 144Hz pointer behaves like a 60Hz one.
+     *
+     * @returns the next position/velocity and whether it has come to rest.
+     */
+    function springStep(state, target, dtFrames, options) {
+      // Defaults are tuned against the probe: ~6% overshoot and ~20 frames to rest, which is the
+      // "jelly" feel without the spring-bed wobble. The first draft (0.22 / 0.84) was severely
+      // under-damped — measured 54% overshoot — and explicit Euler made the feel depend on the
+      // refresh rate.
+      const stiffness = Number.isFinite(options?.stiffness) ? options.stiffness : 0.19;
+      const damping = Number.isFinite(options?.damping) ? options.damping : 0.56;
+      const dt = Math.min(3, Math.max(0.25, Number.isFinite(dtFrames) ? dtFrames : 1));
+      const x0 = Number(state?.x) || 0;
+      const y0 = Number(state?.y) || 0;
+      const vx0 = Number(state?.vx) || 0;
+      const vy0 = Number(state?.vy) || 0;
+      const tx = Number(target?.x) || 0;
+      const ty = Number(target?.y) || 0;
+      // k and the per-frame damping factor are the unitless inputs; the closed form works in
+      // omega/zeta so that any frame delta lands on the same trajectory.
+      const omega = Math.sqrt(Math.max(0.0001, stiffness));
+      const ratio = Math.min(0.9999, Math.max(0.01, damping));
+      const zeta = Math.min(0.95, Math.max(0.05, -Math.log(ratio) / (2 * omega)));
+      const solve = (u0, v0) => {
+        const decay = Math.exp(-zeta * omega * dt);
+        const wd = omega * Math.sqrt(1 - zeta * zeta);
+        if (wd < 0.05) {
+          // Near-critical: the closed form degenerates, so use the limit case.
+          const drift = v0 + omega * u0;
+          return {
+            u: (u0 + drift * dt) * decay,
+            v: (v0 - omega * drift * dt) * decay,
+          };
+        }
+        const a = u0;
+        const b = (v0 + zeta * omega * u0) / wd;
+        const cos = Math.cos(wd * dt);
+        const sin = Math.sin(wd * dt);
+        return {
+          u: decay * (a * cos + b * sin),
+          v: decay * ((wd * b - zeta * omega * a) * cos - (zeta * omega * b + wd * a) * sin),
+        };
+      };
+      const ux = solve(x0 - tx, vx0);
+      const uy = solve(y0 - ty, vy0);
+      const nx = tx + ux.u;
+      const ny = ty + uy.u;
+      const done = Math.abs(ux.v) < 0.05 && Math.abs(uy.v) < 0.05 && Math.abs(ux.u) < 0.5 && Math.abs(uy.u) < 0.5;
+      return { x: nx, y: ny, vx: ux.v, vy: uy.v, done };
+    }
+
     /**
      * Push a dragged card out of its neighbours.
      *
@@ -8856,16 +8935,22 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       // Offsets are deliberately in memory only: where a card was dropped is not a fact worth
       // persisting, and the default grid is what the next visit should start from.
       const [offsets, setOffsets] = React.useState({});
-      const [dragPos, setDragPos] = React.useState(null);
+      // Which card is being dragged, for its CSS class only. The position itself is written
+      // straight to the DOM: a pointermove must never become a React render.
+      const [movingId, setMovingId] = React.useState(null);
       // Shown while the click is being carried out: switching views and finding the row takes a
       // moment, and "nothing happens, then the map vanishes" reads as a glitch.
       const [pending, setPending] = React.useState(false);
-      const dragNodeRef = React.useRef(null);
-      const dragPosRef = React.useRef(null);
+      const movingRef = React.useRef(null);
+      // The committed position of a card whose drop animation was cut short: React state has not
+      // caught up yet, and collision checks must see where the card really is.
+      const pendingPosRef = React.useRef(null);
+      const worldRef = React.useRef(null);
+      const panRef = React.useRef(null);
       const suppressClickRef = React.useRef(false);
       const [size, setSize] = React.useState({ width: 0, height: 0 });
       const bodyRef = React.useRef(null);
-      const dragRef = React.useRef(null);
+      // (pan state lives in panRef; the declaration above keeps its name stable)
       const sessions = React.useMemo(() => store.sessions(), [revision]);
       const mapGraph = React.useMemo(() => {
         const rows = sessions.map(([id, entry, updatedAt]) => ({
@@ -8915,70 +9000,305 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const positionOf = (id) => {
         const base = layerLayout()?.positions?.get(id) ?? null;
         if (!base) return null;
-        if (dragPos && dragPos.id === id) return { x: dragPos.x, y: dragPos.y };
+        const pending = pendingPosRef.current;
+        if (pending && pending.id === id) return { x: pending.x, y: pending.y };
         const offset = offsets[id];
         return offset ? { x: base.x + offset.x, y: base.y + offset.y } : base;
       };
       const fitView = () => {
         if (size.width <= 0 || size.height <= 0) return;
+        flushSettle();
         const world = layerLayout();
         if (!world) return;
         const k = Math.max(0.35, Math.min(1, (size.width - 32) / world.width, (size.height - 32) / world.height));
         setView({ k, x: (size.width - world.width * k) / 2, y: (size.height - world.height * k) / 2 });
       };
+      /** One card's position, written straight to the DOM during a gesture. */
+      const writeCardAt = (element, x, y) => {
+        if (element) element.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      };
+      /** Move the edges that touch the dragged card, without a React render. */
+      const paintGestureLines = (state) => {
+        const box = state.box;
+        if (!box) return;
+        const cx = box.width / 2;
+        const cy = box.height / 2;
+        for (const line of state.affectedLines) {
+          const a = state.visual.get(line.a) ?? state.byId.get(line.a);
+          const b = state.visual.get(line.b) ?? state.byId.get(line.b);
+          if (!a || !b) continue;
+          line.el.setAttribute('x1', String(a.x + cx));
+          line.el.setAttribute('y1', String(a.y + cy));
+          line.el.setAttribute('x2', String(b.x + cx));
+          line.el.setAttribute('y2', String(b.y + cy));
+        }
+      };
+      const paintGesture = () => {
+        const state = movingRef.current;
+        if (!state) return;
+        state.visual = new Map();
+        writeCardAt(state.el, state.x, state.y);
+        state.visual.set(state.id, { x: state.x, y: state.y });
+        // Neighbours are pulled a little towards the drag, purely on screen.
+        const dragDistance = Math.hypot(state.x - state.origin.x, state.y - state.origin.y);
+        for (const neighbor of state.neighbors) {
+          const base = state.byId.get(neighbor.id);
+          if (!base) continue;
+          const shift = neighborDisplacement(neighbor.dirX, neighbor.dirY, {
+            dragDistance,
+            scale: state.neighborScale,
+          });
+          const x = base.x + shift.dx;
+          const y = base.y + shift.dy;
+          if (neighbor.el) writeCardAt(neighbor.el, x, y);
+          state.visual.set(neighbor.id, { x, y });
+        }
+        paintGestureLines(state);
+      };
+      const reducedMotion = () => {
+        try {
+          return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
+        } catch (error) {
+          return false;
+        }
+      };
+      /** Land the gesture: write the final position, then commit the offset exactly once. */
+      const finishSettle = (state) => {
+        if (movingRef.current !== state) return;
+        movingRef.current = null;
+        if (state.frame !== 0) {
+          window.cancelAnimationFrame(state.frame);
+          state.frame = 0;
+        }
+        // Strict zero: after the gesture every neighbour is drawn exactly at its base again.
+        state.neighborScale = 0;
+        state.visual = new Map();
+        for (const neighbor of state.neighbors) {
+          const base = state.byId.get(neighbor.id);
+          if (base && neighbor.el) writeCardAt(neighbor.el, base.x, base.y);
+        }
+        const base = layerLayout()?.positions?.get(state.id) ?? null;
+        if (base) {
+          writeCardAt(state.el, state.x, state.y);
+          paintGestureLines(state);
+          pendingPosRef.current = { id: state.id, x: state.x, y: state.y };
+          setOffsets((map) => ({ ...map, [state.id]: { x: state.x - base.x, y: state.y - base.y } }));
+        }
+        setMovingId(null);
+      };
+      /** Finish an in-flight settle now; used before anything that reads committed positions. */
+      const flushSettle = () => {
+        const state = movingRef.current;
+        if (!state || !state.settling) return;
+        if (state.frame !== 0) {
+          window.cancelAnimationFrame(state.frame);
+          state.frame = 0;
+        }
+        state.x = state.targetX;
+        state.y = state.targetY;
+        pendingPosRef.current = { id: state.id, x: state.x, y: state.y };
+        paintGesture();
+        finishSettle(state);
+      };
+      const frameGesture = (now) => {
+        const state = movingRef.current;
+        if (!state) return;
+        state.frame = 0;
+        const raw = state.lastTime > 0 ? now - state.lastTime : 16.667;
+        const dt = Math.min(32, Math.max(8, raw)) / 16.667;
+        state.lastTime = now;
+        state.frames += 1;
+        if (state.settling && (reducedMotion() || state.frames > 240)) {
+          state.x = state.targetX;
+          state.y = state.targetY;
+          paintGesture();
+          finishSettle(state);
+          return;
+        }
+        const next = springStep(
+          { x: state.x, y: state.y, vx: state.vx, vy: state.vy },
+          { x: state.targetX, y: state.targetY },
+          dt,
+        );
+        state.x = next.x;
+        state.y = next.y;
+        state.vx = next.vx;
+        state.vy = next.vy;
+        if (state.settling && state.neighborScale > 0) {
+          // Neighbours spring back to zero; below the noise floor they are exactly zero.
+          state.neighborScale = state.neighborScale <= 0.02 ? 0 : state.neighborScale * 0.82;
+        }
+        paintGesture();
+        const stillMoving = !next.done || (state.settling && state.neighborScale > 0);
+        if (stillMoving) {
+          scheduleGestureFrame(state);
+        } else if (state.settling) {
+          finishSettle(state);
+        }
+      };
+      const scheduleGestureFrame = (state) => {
+        if (state.frame !== 0) return;
+        state.frame = window.requestAnimationFrame((now) => {
+          if (movingRef.current === state) frameGesture(now);
+        });
+      };
       const startNodeDrag = (event, id) => {
         if (event.button !== 0) return;
+        // A previous drop may still be springing; commit it before reading positions.
+        flushSettle();
+        const el = event.currentTarget;
+        const worldEl = el?.closest?.('.dsh-pins-map-world') ?? null;
+        // After a flush, React state still has the old offset; `positionOf` answers from the
+        // pending override, so the grab starts exactly where the card is on screen.
         const origin = positionOf(id);
-        if (!origin) return;
+        if (!origin || !worldEl) return;
         event.currentTarget.setPointerCapture?.(event.pointerId);
         // The hover popover describes the card being inspected; the moment the user starts moving
         // it, that description is stale and it would sit on top of the drag.
         setHovered(null);
-        dragNodeRef.current = { id, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, origin, moved: false };
+        const box = layerBox;
+        const nodes = [];
+        for (const node of layerNodes) {
+          const position = positionOf(node.id);
+          if (position) nodes.push({ id: node.id, x: position.x, y: position.y });
+        }
+        // The lines and the neighbours are captured once: a gesture must not read layout or
+        // query the DOM per frame.
+        const lines = [];
+        for (const line of worldEl.querySelectorAll('line[data-edge]')) {
+          lines.push({ el: line, a: line.getAttribute('data-a'), b: line.getAttribute('data-b') });
+        }
+        const elementById = new Map();
+        for (const nodeEl of worldEl.querySelectorAll('[data-map-id]')) {
+          elementById.set(nodeEl.getAttribute('data-map-id'), nodeEl);
+        }
+        const byId = new Map(nodes.map((node) => [node.id, node]));
+        const reduced = reducedMotion();
+        const neighbors = [];
+        const affectedIds = new Set([id]);
+        if (!reduced) {
+          const edgeList = pinGraph ? pinGraph.edges : mapGraph.edges;
+          for (const edge of edgeList) {
+            const other = edge.a === id ? edge.b : edge.b === id ? edge.a : null;
+            if (other === null || affectedIds.has(other)) continue;
+            const base = byId.get(other);
+            if (!base) continue;
+            affectedIds.add(other);
+            neighbors.push({ id: other, el: elementById.get(other) ?? null, dirX: base.x - origin.x, dirY: base.y - origin.y });
+          }
+        }
+        const affectedLines = lines.filter((line) => affectedIds.has(line.a) || affectedIds.has(line.b));
+        movingRef.current = {
+          id,
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          box,
+          el,
+          origin,
+          byId,
+          lines,
+          affectedLines,
+          neighbors,
+          neighborScale: 1,
+          visual: new Map(),
+          x: origin.x,
+          y: origin.y,
+          targetX: origin.x,
+          targetY: origin.y,
+          vx: 0,
+          vy: 0,
+          lastTime: 0,
+          frames: 0,
+          settling: false,
+          frame: 0,
+          moved: false,
+        };
+        setMovingId(id);
       };
       const moveNodeDrag = (event) => {
-        const current = dragNodeRef.current;
-        if (!current || current.pointerId !== event.pointerId) return;
-        const dx = (event.clientX - current.startX) / view.k;
-        const dy = (event.clientY - current.startY) / view.k;
-        if (!current.moved && Math.abs(event.clientX - current.startX) + Math.abs(event.clientY - current.startY) > 3) {
-          current.moved = true;
+        const state = movingRef.current;
+        if (!state || state.pointerId !== event.pointerId) return;
+        if (!state.moved && Math.abs(event.clientX - state.startX) + Math.abs(event.clientY - state.startY) > 3) {
+          state.moved = true;
         }
-        if (!current.moved) return;
-        const next = { x: current.origin.x + dx, y: current.origin.y + dy };
-        dragPosRef.current = next;
-        setDragPos({ id: current.id, ...next });
+        if (!state.moved) return;
+        state.targetX = state.origin.x + (event.clientX - state.startX) / view.k;
+        state.targetY = state.origin.y + (event.clientY - state.startY) / view.k;
+        scheduleGestureFrame(state);
       };
       const endNodeDrag = (event) => {
-        const current = dragNodeRef.current;
-        if (!current || current.pointerId !== event.pointerId) return;
-        dragNodeRef.current = null;
-        const preview = dragPosRef.current;
-        dragPosRef.current = null;
-        setDragPos(null);
-        if (!current.moved || !preview) return;
+        const state = movingRef.current;
+        if (!state || state.pointerId !== event.pointerId) return;
+        if (state.frame !== 0) {
+          window.cancelAnimationFrame(state.frame);
+          state.frame = 0;
+        }
+        if (!state.moved) {
+          writeCardAt(state.el, state.origin.x, state.origin.y);
+          setMovingId(null);
+          movingRef.current = null;
+          return;
+        }
         // A drag ends with a click; that click must not also drill in or jump somewhere.
         suppressClickRef.current = true;
         window.setTimeout(() => {
           suppressClickRef.current = false;
         }, 0);
-        const box = layerBox;
-        const base = layerLayout()?.positions?.get(current.id) ?? null;
-        if (!box || !base) return;
-        const others = [];
-        for (const node of layerNodes) {
-          if (node.id === current.id) continue;
-          const position = positionOf(node.id);
-          if (position) others.push({ x: position.x, y: position.y, width: box.width, height: box.height });
+        state.pointerId = -1;
+        state.settling = true;
+        state.frames = 0;
+        const box = state.box;
+        const base = layerLayout()?.positions?.get(state.id) ?? null;
+        const settled = (() => {
+          if (!box || !base) return null;
+          const others = [];
+          for (const node of layerNodes) {
+            if (node.id === state.id) continue;
+            const position = positionOf(node.id);
+            if (position) others.push({ x: position.x, y: position.y, width: box.width, height: box.height });
+          }
+          if (pinGraph && pinLayout) {
+            others.push({ x: pinLayout.center.x, y: pinLayout.center.y, width: pinLayout.center.width, height: pinLayout.center.height });
+          }
+          return settleCardPosition({ x: state.x, y: state.y }, box, others);
+        })();
+        state.targetX = settled ? settled.x : state.x;
+        state.targetY = settled ? settled.y : state.y;
+        if (reducedMotion()) {
+          state.x = state.targetX;
+          state.y = state.targetY;
+          paintGesture();
+          finishSettle(state);
+          return;
         }
-        if (pinGraph && pinLayout) {
-          others.push({ x: pinLayout.center.x, y: pinLayout.center.y, width: pinLayout.center.width, height: pinLayout.center.height });
-        }
-        const settled = settleCardPosition(preview, box, others);
-        if (!settled) return;
-        setOffsets((map) => ({ ...map, [current.id]: { x: settled.x - base.x, y: settled.y - base.y } }));
+        scheduleGestureFrame(state);
       };
-      const arrange = () => setOffsets({});
+      const arrange = () => {
+        flushSettle();
+        setOffsets({});
+      };
+      React.useLayoutEffect(() => {
+        // A commit mid-gesture re-renders the card at its committed position; put the live one
+        // back before paint, or the card would flicker back to where it started.
+        const state = movingRef.current;
+        if (!state) return;
+        writeCardAt(state.el, state.x, state.y);
+        paintGestureLines(state);
+      });
+      React.useEffect(
+        () => () => {
+          // Never leave a frame queued after the view is gone.
+          const state = movingRef.current;
+          if (state && state.frame) window.cancelAnimationFrame(state.frame);
+          movingRef.current = null;
+        },
+        [],
+      );
+      React.useEffect(() => {
+        // The committed offsets are now in state; the override has done its job.
+        pendingPosRef.current = null;
+      }, [offsets]);
       React.useEffect(() => {
         const body = bodyRef.current;
         if (!body) return undefined;
@@ -9039,29 +9359,70 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         // A pointer down on a card is its click, not a pan: capturing it here would keep the
         // click from reaching the card.
         if (event.target?.closest?.('.dsh-pins-map-node')) return;
+        if (!worldRef.current) return;
         setHovered(null);
         bodyRef.current?.setPointerCapture?.(event.pointerId);
-        dragRef.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
         setDragging(true);
+        panRef.current = {
+          pointerId: event.pointerId,
+          x: event.clientX,
+          y: event.clientY,
+          viewX: view.x,
+          viewY: view.y,
+          k: view.k,
+          nextX: view.x,
+          nextY: view.y,
+          moved: false,
+          frame: 0,
+        };
       };
       const onPointerMove = (event) => {
-        const current = dragRef.current;
-        if (!current || current.id !== event.pointerId) return;
-        const dx = event.clientX - current.x;
-        const dy = event.clientY - current.y;
-        if (!current.moved && Math.abs(dx) + Math.abs(dy) > 3) current.moved = true;
-        dragRef.current = { ...current, x: event.clientX, y: event.clientY };
-        setView((value) => ({ ...value, x: value.x + dx, y: value.y + dy }));
+        const pan = panRef.current;
+        if (!pan || pan.pointerId !== event.pointerId) return;
+        const dx = event.clientX - pan.x;
+        const dy = event.clientY - pan.y;
+        if (!pan.moved && Math.abs(dx) + Math.abs(dy) > 3) pan.moved = true;
+        pan.nextX = pan.viewX + dx;
+        pan.nextY = pan.viewY + dy;
+        // One style write per frame, straight to the world wrapper: panning used to re-render
+        // every card on every pointermove.
+        if (pan.frame === 0) {
+          pan.frame = window.requestAnimationFrame(() => {
+            pan.frame = 0;
+            if (worldRef.current && panRef.current === pan) {
+              worldRef.current.style.transform = `translate(${pan.nextX}px, ${pan.nextY}px) scale(${pan.k})`;
+            }
+          });
+        }
       };
       const endDrag = (event) => {
-        const current = dragRef.current;
-        if (!current || current.id !== event.pointerId) return;
-        dragRef.current = null;
+        const pan = panRef.current;
+        if (!pan || pan.pointerId !== event.pointerId) return;
+        panRef.current = null;
+        if (pan.frame) {
+          window.cancelAnimationFrame(pan.frame);
+          pan.frame = 0;
+        }
         setDragging(false);
+        const moved = pan.moved;
+        if (moved) {
+          // Land exactly on the pointer rather than on the last rAF sample, then commit once.
+          const finalX = pan.viewX + (event.clientX - pan.x);
+          const finalY = pan.viewY + (event.clientY - pan.y);
+          if (worldRef.current) {
+            worldRef.current.style.transform = `translate(${finalX}px, ${finalY}px) scale(${pan.k})`;
+          }
+          setView({ k: pan.k, x: finalX, y: finalY });
+          return;
+        }
         // A click on empty space while drilled in goes back: the cheapest way out of a layer.
-        if (!current.moved && focus !== null) {
+        if (focus !== null) {
           setFocus(null);
           setHovered(null);
+          return;
+        }
+        if (worldRef.current) {
+          worldRef.current.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
         }
       };
       /**
@@ -9156,7 +9517,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const hoverNode = hovered && pinGraph ? pinNodes.find((node) => node.id === hovered) : null;
       const popover = (() => {
         // No popover during a gesture: dragging or panning is not "reading this passage".
-        if (!hoverNode || !pinLayout || dragging || dragPos) return null;
+        if (!hoverNode || !pinLayout || dragging || movingId !== null) return null;
         // positionOf, not the base layout: a dragged card is no longer where the ring put it,
         // and the popover used to jump back to that spot the moment the card was hovered.
         const position = positionOf(hoverNode.id);
@@ -9247,6 +9608,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 {
                   key: `${edge.a}~${edge.b}`,
                   className: edgeClass(edge),
+                  'data-edge': `${edge.a}~${edge.b}`,
+                  'data-a': edge.a,
+                  'data-b': edge.b,
                   x1: from.x + pinLayout.box.width / 2,
                   y1: from.y + pinLayout.box.height / 2,
                   x2: to.x + pinLayout.box.width / 2,
@@ -9267,6 +9631,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 {
                   key: `${edge.a}~${edge.b}`,
                   className: edgeClass(edge),
+                  'data-edge': `${edge.a}~${edge.b}`,
+                  'data-a': edge.a,
+                  'data-b': edge.b,
                   x1: from.x + mapLayout.box.width / 2,
                   y1: from.y + mapLayout.box.height / 2,
                   x2: to.x + mapLayout.box.width / 2,
@@ -9285,8 +9652,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               'div',
               {
                 key: node.id,
-                className: `dsh-pins-map-node is-pin${hovered === node.id ? ' is-hover' : ''}${dimmed(node.id) ? ' is-dim' : ''}${dragPos?.id === node.id ? ' is-dragging' : ''}`,
-                style: { left: position.x, top: position.y, width: pinLayout.box.width, height: pinLayout.box.height },
+                className: `dsh-pins-map-node is-pin${hovered === node.id ? ' is-hover' : ''}${dimmed(node.id) ? ' is-dim' : ''}${movingId === node.id ? ' is-dragging' : ''}`,
+                'data-map-id': node.id,
+                style: { transform: `translate3d(${position.x}px, ${position.y}px, 0)`, width: pinLayout.box.width, height: pinLayout.box.height },
                 onPointerEnter: () => setHovered(node.id),
                 onPointerLeave: () => setHovered((current) => (current === node.id ? null : current)),
                 onPointerDown: (event) => startNodeDrag(event, node.id),
@@ -9313,15 +9681,16 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               'div',
               {
                 key: node.id,
-                className: `dsh-pins-map-node is-conversation${dimmed(node.id) ? ' is-dim' : ''}${dragPos?.id === node.id ? ' is-dragging' : ''}`,
+                className: `dsh-pins-map-node is-conversation${dimmed(node.id) ? ' is-dim' : ''}${movingId === node.id ? ' is-dragging' : ''}`,
                 'data-current': node.id === sessionId ? '' : undefined,
+                'data-map-id': node.id,
                 onPointerEnter: () => setHovered(node.id),
                 onPointerLeave: () => setHovered((current) => (current === node.id ? null : current)),
                 onPointerDown: (event) => startNodeDrag(event, node.id),
                 onPointerMove: moveNodeDrag,
                 onPointerUp: endNodeDrag,
                 onPointerCancel: endNodeDrag,
-                style: { left: position.x, top: position.y, width: mapLayout.box.width, height: mapLayout.box.height },
+                style: { transform: `translate3d(${position.x}px, ${position.y}px, 0)`, width: mapLayout.box.width, height: mapLayout.box.height },
                 onClick: (event) => {
                   event.stopPropagation();
                   if (suppressClickRef.current) return;
@@ -9351,6 +9720,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           h(
             'div',
             {
+              ref: worldRef,
               className: 'dsh-pins-map-world',
               style: { width: world.width, height: world.height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` },
             },
@@ -9366,8 +9736,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                   {
                     className: 'dsh-pins-map-node is-center',
                     style: {
-                      left: pinLayout.center.x,
-                      top: pinLayout.center.y,
+                      transform: `translate3d(${pinLayout.center.x}px, ${pinLayout.center.y}px, 0)`,
                       width: pinLayout.center.width,
                       height: pinLayout.center.height,
                     },

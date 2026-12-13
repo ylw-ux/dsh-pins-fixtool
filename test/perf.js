@@ -70,6 +70,35 @@ check(
   orderIndex('const sessionGroups = React.useMemo') >= 0 &&
     orderIndex('const presenceById = React.useMemo') > orderIndex('const sessionGroups = React.useMemo'),
 );
+
+// 8) 片段地图手感：逐帧直写、不产生 React 提交
+check('卡片改 transform 定位（不写 left/top）', src.includes('translate3d(${x}px, ${y}px, 0)') && src.includes('left:0;top:0;display:flex'));
+check('拖动位置不再进 React state', !/setDragPos\(/.test(src) && !/dragPosRef/.test(src));
+check(
+  '拖动与平移的逐帧写入走 rAF',
+  /state\.frame = window\.requestAnimationFrame/.test(src) && /pan\.frame = window\.requestAnimationFrame/.test(src),
+);
+check('连线端点可被直写（data-edge/端点）', src.includes("'data-edge':") && src.includes("getAttribute('data-a')"));
+check(
+  '平移不在 pointermove 里 setView',
+  (() => {
+    const block = src.match(/const onPointerMove = \(event\) => \{[\s\S]*?\n      \};/);
+    return Boolean(block) && !/setView\(/.test(block[0]);
+  })(),
+);
+check('弹簧用解析解（帧率无关）', /const wd = omega \* Math\.sqrt\(1 - zeta \* zeta\)/.test(src));
+check(
+  '手势提交后恢复实时位置',
+  /useLayoutEffect\(\(\) => \{[\s\S]{0,220}movingRef\.current/.test(src),
+);
+check(
+  '邻居位移是纯视觉量且有归零分支',
+  /function neighborDisplacement\(/.test(src) && /state\.neighborScale = 0;/.test(src),
+);
+check(
+  '邻居的连线也在同一帧被直写',
+  src.includes('const affectedLines =') && /for \(const line of state\.affectedLines\)/.test(src),
+);
 for (const [name, ok, detail] of results) console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : '\n      ' + detail}`);
 const failed = results.filter(([, ok]) => !ok).length;
 console.log(failed === 0 ? '\n全部通过' : `\n${failed} 项失败`);

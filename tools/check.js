@@ -24,6 +24,7 @@ const steps = [
   { title: '总结数据层', args: ['test/summary.js'] },
   { title: '正文 markdown', args: ['test/markdown.js'] },
   { title: '片段地图数据', args: ['test/graph-build.js'] },
+  { title: '地图手感数学', args: ['test/map-motion.js'] },
   { title: 'API 请求层', args: ['test/api-request.js'] },
   { title: '流式结束语义', args: ['test/stream-summary.js'] },
   { title: '重新生成的模型解析', args: ['test/model-resolve.js'] },
