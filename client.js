@@ -3332,7 +3332,19 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
 /* Selection bar: replaces the tools row, so "you are picking" is unmistakable. */
 .dsh-pins-root .selbar{gap:8px}
 .dsh-pins-root .selcount{flex:1;min-width:0;font-size:var(--dsw-font-xxs-strong-12);color:var(--dsw-alias-label-secondary)}
-.dsh-pins-root .pick{flex:none;color:var(--dsw-alias-state-business-primary)}
+/* 选择片段时，勾选框要够大、选中态要够醒目：18px 的框，选中的卡片整体染淡蓝。
+   两种颜色都用主题令牌 mix 出来，白天/黑夜跟着主题走，不写死色值。 */
+.dsh-pins-root .pick{flex:none;display:inline-flex;align-items:center;justify-content:center;
+  width:18px;height:18px;margin-right:1px;box-sizing:border-box;border-radius:var(--dsw-radius-sm);
+  border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);
+  color:var(--dsw-alias-state-business-primary);
+  font-size:var(--dsw-font-xxs-12-font-size,12px);line-height:1;font-weight:600}
+.dsh-pins-root .dsh-pins-card[data-picked]{
+  background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,var(--dsw-alias-bg-layer-1));
+  border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,var(--dsw-alias-border-l2))}
+.dsh-pins-root .dsh-pins-card[data-picked] .pick{
+  background:color-mix(in srgb,var(--dsw-alias-brand-primary) 18%,transparent);
+  border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
 
 /* Summary cards in the third view. */
 .dsh-pins-root .summary-card{display:flex;flex-direction:column;gap:2px;margin:0 0 6px;padding:8px 10px;cursor:pointer;
@@ -9144,7 +9156,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const popover = (() => {
         // No popover during a gesture: dragging or panning is not "reading this passage".
         if (!hoverNode || !pinLayout || dragging || dragPos) return null;
-        const position = pinLayout.positions.get(hoverNode.id);
+        // positionOf, not the base layout: a dragged card is no longer where the ring put it,
+        // and the popover used to jump back to that spot the moment the card was hovered.
+        const position = positionOf(hoverNode.id);
         if (!position) return null;
         const width = 280;
         const x = position.x * view.k + view.x;
@@ -9925,6 +9939,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           'data-block': pin.anchor?.block ?? 'prose',
           'data-lines': cardLines(fullText),
           'data-current': current ? '' : undefined,
+          'data-picked': selecting && selected ? '' : undefined,
           'data-open': open ? '' : undefined,
           'data-managing': managing ? '' : undefined,
           role: 'button',
@@ -9944,7 +9959,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         h(
           'div',
           { className: 'meta' },
-          selecting ? h('span', { className: 'pick', title: selected ? '已选' : '未选' }, selected ? '☑' : '☐') : null,
+          selecting
+            ? h('span', { className: 'pick', title: selected ? '已选' : '未选', 'aria-hidden': 'true' }, selected ? '✓' : '')
+            : null,
           h('span', { className: 'dot' }),
           h('span', null, sourceLabel(pin)),
           pin.anchor?.turn ? h('span', null, `第 ${pin.anchor.turn} 轮`) : null,

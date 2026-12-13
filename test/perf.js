@@ -22,6 +22,7 @@ check(
   '总结视图不渲染片段专用控件',
   src.includes("mode !== 'summaries' && tags.length > 0") && src.includes("creating && mode !== 'summaries'"),
 );
+check('悬停浮窗跟随拖动后的位置', /const position = positionOf\(hoverNode\.id\)/.test(src));
 check(
   '总结视图的导出被显式拒绝，不会悄悄导出片段',
   src.includes("if (input?.mode === 'summaries')") && src.includes('总结视图暂时不支持导出'),
