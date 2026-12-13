@@ -3693,6 +3693,15 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 .dsh-pins-map-edge{transition:stroke-opacity 140ms ease,stroke 140ms ease}
 .dsh-pins-map-edge.is-lit{stroke:var(--dsw-alias-brand-primary);stroke-opacity:.9}
 .dsh-pins-map-edge.is-dim{stroke-opacity:.1}
+
+/* 等待卡片：点片段后到对话真的切过去之间，让"正在做事"可见。 */
+.dsh-pins-map-wait{position:absolute;left:50%;top:16px;transform:translateX(-50%);z-index:4;
+  display:flex;flex-direction:column;gap:2px;align-items:center;padding:8px 14px;box-sizing:border-box;
+  border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);
+  background:var(--dsw-alias-bg-overlay);box-shadow:var(--dsw-elevation-prominent);
+  color:var(--dsw-alias-label-secondary);font-size:var(--dsw-font-xxs-12-font-size,12px);
+  pointer-events:none}
+.dsh-pins-map-wait b{color:var(--dsw-alias-label-primary);font-weight:600}
       `;
       try {
         const element = document.createElement('style');
@@ -8717,7 +8726,10 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      * row, then jump. If it never appears, run the jump anyway because it may page history, and
      * only report failure after paging has had its own window to succeed.
      */
-    function jumpWhenMounted(pin, context) {
+    function jumpWhenMounted(pin, context, onSettled) {
+      const settled = () => {
+        if (typeof onSettled === 'function') onSettled();
+      };
       const rowKey = pin?.anchor?.flowKey;
       const rowAt = () => (typeof rowKey === 'string' && rowKey !== '' ? findFlowRow(rowKey) : null);
       const mounted = () =>
@@ -8747,6 +8759,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       };
       const watchPaging = (frames) => {
         if (frames <= 0) {
+          settled();
           announceHere('这条消息还没加载进当前窗口：先向上滚动加载历史，再点一次。', 'error');
           return;
         }
@@ -8761,6 +8774,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         window.requestAnimationFrame(() => {
           window.requestAnimationFrame(() => {
             jumpToPin(pin, context);
+            settled();
             if (attempts <= 0) return;
             window.setTimeout(() => {
               if (!inView()) settle(attempts - 1);
@@ -8803,6 +8817,20 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           offSummaries();
         };
       }, []);
+      React.useEffect(() => {
+        // Renaming a conversation changes the host's catalogue, not our pin store; follow the
+        // list too, or the map keeps the label it was built with.
+        let off = null;
+        try {
+          const list = context?.get?.('sessions')?.list;
+          if (list && typeof list.subscribe === 'function') off = list.subscribe(() => setRevision((value) => value + 1));
+        } catch (error) {
+          console.warn('[dsh-pins] 订阅会话列表失败', error);
+        }
+        return () => {
+          if (typeof off === 'function') off();
+        };
+      }, [context]);
       const [focus, setFocus] = React.useState(null);
       const [view, setView] = React.useState({ k: 1, x: 0, y: 0 });
       const [dragging, setDragging] = React.useState(false);
@@ -8811,6 +8839,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       // persisting, and the default grid is what the next visit should start from.
       const [offsets, setOffsets] = React.useState({});
       const [dragPos, setDragPos] = React.useState(null);
+      // Shown while the click is being carried out: switching views and finding the row takes a
+      // moment, and "nothing happens, then the map vanishes" reads as a glitch.
+      const [pending, setPending] = React.useState(false);
       const dragNodeRef = React.useRef(null);
       const dragPosRef = React.useRef(null);
       const suppressClickRef = React.useRef(false);
@@ -8821,7 +8852,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const mapGraph = React.useMemo(() => {
         const rows = sessions.map(([id, entry, updatedAt]) => ({
           id,
-          title: typeof entry?.title === 'string' ? entry.title : '',
+          // The live title first: a conversation renamed after its pins were filed still shows
+          // the old name if the stored snapshot is trusted, which is how "未命名对话" stuck.
+          title: readSessionTitle(context, id) || (typeof entry?.title === 'string' ? entry.title : ''),
           pins: entry?.pins,
           updatedAt: Number(updatedAt) || Number(entry?.updatedAt) || 0,
         }));
@@ -9064,10 +9097,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           announceHere('当前宿主没有提供切换对话的接口', 'error');
           return false;
         }
-        service.openSession(targetId);
         if (String(targetId) === String(sessionId ?? '')) {
-          // Same Session: use the host's own view switch, the same call its tab buttons make.
-          // `binding.activate` alone did not move the view in practice.
+          // Same Session: no navigation is needed at all. Asking the host to open the Session
+          // that is already open cost a round trip and made the switch look stalled on the map.
           if (typeof openView === 'function') {
             try {
               openView('chat', '');
@@ -9078,13 +9110,14 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           } else {
             activateChatView(targetId);
           }
-        } else {
-          // Cross-Session: the slot re-renders for the target, and the effect below switches it
-          // there with that Session's own `openView`. The polling version stays as a fallback
-          // for hosts that keep one instance instead of remounting the slot.
-          pendingChatTarget = String(targetId);
-          activateChatView(targetId);
+          return true;
         }
+        service.openSession(targetId);
+        // Cross-Session: the slot re-renders for the target, and the effect below switches it
+        // there with that Session's own `openView`. The polling version stays as a fallback for
+        // hosts that keep one instance instead of remounting the slot.
+        pendingChatTarget = String(targetId);
+        activateChatView(targetId);
         return true;
       };
       const jumpToPassage = (pin) => {
@@ -9092,7 +9125,10 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         if (!openConversation(focus ?? sessionId ?? '')) return;
         // The passage's row only exists once the chat view is on screen again; waiting for it is
         // what keeps a successful jump from announcing "not loaded" during the switch.
-        jumpWhenMounted(pin, context);
+        setPending(true);
+        // Safety net: a stuck gesture must not leave the card up for ever.
+        window.setTimeout(() => setPending(false), 8000);
+        jumpWhenMounted(pin, context, () => setPending(false));
       };
       const drillInto = (id) => {
         setFocus(id);
@@ -9325,6 +9361,14 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 )
               : null,
           ),
+          pending
+            ? h(
+                'div',
+                { className: 'dsh-pins-map-wait', role: 'status' },
+                h('b', null, '正在切到对话并定位…'),
+                h('span', null, '历史消息需要一点时间加载'),
+              )
+            : null,
           popover
             ? h(
                 'div',
