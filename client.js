@@ -3016,21 +3016,29 @@ window.__ModuleLoader__.load({
 .dsh-pins-root .hd{display:flex;flex-direction:column;gap:8px;padding:10px 12px 9px;
   border-bottom:1px solid var(--dsw-alias-border-l1);max-height:70vh;max-height:70cqh;
   overflow-y:auto;overscroll-behavior:contain}
-.dsh-pins-root .tabs{display:flex;gap:2px;padding:2px;border-radius:var(--dsw-radius-sm);
-  background:var(--dsw-alias-bg-layer-2)}
-.dsh-pins-root .tabs button{flex:1;height:26px;display:inline-flex;align-items:center;justify-content:center;
-  box-sizing:border-box;border:none;border-radius:var(--dsw-radius-xs);background:transparent;
-  color:var(--dsw-alias-label-secondary);font:inherit;cursor:pointer}
-.dsh-pins-root .tabs button:hover{color:var(--dsw-alias-label-primary)}
-.dsh-pins-root .tabs button[data-on]{background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);
-  color:var(--dsw-alias-label-primary);font:var(--dsw-font-xxs-strong-12)}
+.dsh-pins-root .tabs{display:flex;gap:3px;padding:3px;border-radius:var(--dsw-radius-md);
+  background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1)}
+.dsh-pins-root .tabs button{position:relative;flex:1;height:28px;display:inline-flex;align-items:center;justify-content:center;
+  box-sizing:border-box;border:1px solid transparent;border-radius:var(--dsw-radius-sm);background:transparent;
+  color:var(--dsw-alias-label-secondary);font:inherit;cursor:pointer;
+  transition:background 140ms ease,color 140ms ease,border-color 140ms ease,box-shadow 140ms ease}
+.dsh-pins-root .tabs button:hover{color:var(--dsw-alias-label-primary);
+  background:color-mix(in srgb,var(--dsw-alias-bg-overlay) 60%,transparent)}
+.dsh-pins-root .tabs button:focus-visible{outline:none;
+  box-shadow:0 0 0 2px var(--dsw-alias-bg-layer-1),0 0 0 4px var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary))}
+/* 选中段：淡蓝底 + 蓝边框 + 下方 2px 蓝条。品牌色在本主题里是黑白，选中感全靠这条蓝。 */
+.dsh-pins-root .tabs button[data-on]{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,var(--dsw-alias-bg-overlay));
+  border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 40%,var(--dsw-alias-border-l2));
+  color:var(--dsw-alias-label-primary);font:var(--dsw-font-xxs-strong-12);box-shadow:var(--dsw-elevation-soft)}
+.dsh-pins-root .tabs button[data-on]::after{content:'';position:absolute;left:50%;bottom:3px;width:14px;height:2px;
+  border-radius:2px;background:var(--dsw-alias-state-business-primary);transform:translateX(-50%)}
 .dsh-pins-root .search{display:flex;align-items:center;gap:6px}
 .dsh-pins-root .search input{flex:1;min-width:0;height:28px;padding:0 10px;
   border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);
   background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;outline:none;
   transition:border-color 140ms cubic-bezier(0,0,.2,1),box-shadow 140ms cubic-bezier(0,0,.2,1)}
-.dsh-pins-root .search input:focus{border-color:var(--dsw-alias-brand-primary);
-  box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent)}
+.dsh-pins-root .search input:focus{border-color:var(--dsw-alias-state-business-primary);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-business-primary) 14%,transparent)}
 .dsh-pins-root .search input::placeholder{color:var(--dsw-alias-label-tertiary)}
 .dsh-pins-root .search .clear{width:24px;height:24px;flex:none;display:inline-flex;align-items:center;
   justify-content:center;border:none;border-radius:var(--dsw-radius-sm);background:transparent;
@@ -3051,37 +3059,55 @@ window.__ModuleLoader__.load({
   color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2)}
 .dsh-pins-root .tool-icon{color:var(--dsw-alias-label-tertiary);
   font-size:var(--dsw-font-xxs-12-font-size,12px);line-height:1}
+/* 总结视图只有一条动作行：左侧「新建总结」（淡蓝主按钮），右侧条数。 */
+.dsh-pins-root .tools.summary-tools{display:flex;align-items:center;gap:8px;margin:0 0 6px}
+.dsh-pins-root .tools.summary-tools .count{margin-left:auto}
+.dsh-pins-root .tool.is-accent{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 35%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 7%,transparent);
+  color:var(--dsw-alias-label-primary)}
+.dsh-pins-root .tool.is-accent:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 55%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 12%,transparent)}
 /* A query container so the expanded cap can be a share of the LIST viewport rather
    than of the window: the right column is often shorter than the window, and viewport
    units would then allow a card taller than the list itself. */
 .dsh-pins-root .scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:8px;
   container-type:size;scrollbar-width:thin;scrollbar-color:var(--dsw-alias-scrollbar-bg-l2) transparent}
-.dsh-pins-root .group{margin:0 0 2px;padding:6px;font-size:var(--dsw-font-xxxs-11-font-size,11px);
-  color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* A Session group: its header folds the group, its rows are the pins. Each child
-   carries its own colour, so the count and the "name hit" pill can be quieter than
-   the group name without a specificity fight. */
-.dsh-pins-root .group-block{display:flex;flex-direction:column}
-.dsh-pins-root .group-block>.group{display:flex;align-items:center;gap:6px;white-space:normal;
-  border-radius:var(--dsw-radius-sm);padding:6px 8px 6px 4px}
-.dsh-pins-root .group-block>.group:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.dsh-pins-root .group-fold{flex:none;width:20px;height:20px;display:inline-flex;align-items:center;
-  justify-content:center;border:none;border-radius:var(--dsw-radius-xs);background:transparent;
-  color:var(--dsw-alias-label-tertiary);font:inherit;font-size:var(--dsw-font-xxxs-11-font-size,11px);
-  line-height:1;cursor:pointer}
-.dsh-pins-root .group-fold:hover{background:var(--dsw-alias-interactive-bg-hover-solid);
-  color:var(--dsw-alias-label-primary)}
+/* 一个对话一节：外框 + 粘性标题 + 深浅交替的底色。展开很多片段时，
+   标题在它自己那节内滚动时停在顶部，当前对话用蓝条标记。 */
+.dsh-pins-root .group-block{margin:0 0 8px;border:1px solid var(--dsw-alias-border-l1);
+  border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1)}
+.dsh-pins-root .group-block[data-parity="1"]{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 72%,var(--dsw-alias-bg-layer-1))}
+.dsh-pins-root .group-block[data-current]{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 30%,var(--dsw-alias-border-l1))}
+.dsh-pins-root .group-block>.group{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:6px;
+  margin:0;padding:7px 8px;white-space:normal;cursor:pointer;
+  border-bottom:1px solid var(--dsw-alias-border-l1);
+  border-radius:var(--dsw-radius-md) var(--dsw-radius-md) 0 0;
+  background:inherit;color:var(--dsw-alias-label-secondary)}
+.dsh-pins-root .group-block.is-folded>.group{border-bottom-color:transparent;border-radius:var(--dsw-radius-md)}
+.dsh-pins-root .group-block>.group:hover{background:color-mix(in srgb,var(--dsw-alias-interactive-bg-hover) 65%,var(--dsw-alias-bg-layer-1))}
+.dsh-pins-root .group-block[data-parity="1"]>.group:hover{background:color-mix(in srgb,var(--dsw-alias-interactive-bg-hover) 65%,var(--dsw-alias-bg-layer-2))}
+.dsh-pins-root .group-block>.group:focus-visible{outline:none;
+  box-shadow:inset 0 0 0 2px var(--dsw-alias-state-business-primary)}
+.dsh-pins-root .group-mark{flex:none;width:3px;height:14px;border-radius:2px;background:var(--dsw-alias-border-l2)}
+.dsh-pins-root .group-block[data-current] .group-mark{background:var(--dsw-alias-state-business-primary)}
+.dsh-pins-root .group-fold{flex:none;width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;
+  color:var(--dsw-alias-label-tertiary);font-size:var(--dsw-font-xxxs-11-font-size,11px);line-height:1;
+  transition:color 140ms ease}
+.dsh-pins-root .group-block>.group:hover .group-fold{color:var(--dsw-alias-label-primary)}
 .dsh-pins-root .group-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-  color:var(--dsw-alias-label-secondary);font-weight:500;font-size:var(--dsw-font-xxs-12-font-size,12px)}
-.dsh-pins-root .group-count{flex:none;color:var(--dsw-alias-label-tertiary);font-weight:400;
+  color:var(--dsw-alias-label-primary);font-weight:600;font-size:var(--dsw-font-xxs-12-font-size,12px)}
+.dsh-pins-root .group-count{flex:none;padding:0 7px;border-radius:999px;line-height:16px;
+  background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);
+  color:var(--dsw-alias-label-secondary);font-weight:500;font-size:var(--dsw-font-xxxs-11-font-size,11px);
   font-variant-numeric:tabular-nums}
 .dsh-pins-root .group-why{flex:none;padding:1px 6px;border-radius:999px;
   background:var(--dsw-alias-interactive-bg-hover-solid);color:var(--dsw-alias-label-tertiary);
   font-size:var(--dsw-font-xxxs-11-font-size,11px);font-weight:400;line-height:16px}
+.dsh-pins-root .group-body{display:flex;flex-direction:column;padding:6px 8px 8px}
 .dsh-pins-root .group-block.is-pulse{animation:dsh-pins-group-pulse 1.4s ease-out}
 @keyframes dsh-pins-group-pulse{
-  0%{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 18%,transparent)}
-  100%{background:transparent}}
+  0%{box-shadow:0 0 0 2px color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,transparent)}
+  100%{box-shadow:0 0 0 2px transparent}}
 /* One card, when a chip in the composer asked for the passage it was made from. */
 .dsh-pins-root .dsh-pins-card.is-pulse{animation:dsh-pins-card-pulse 1.6s ease-out}
 /* A pin that was just created flashes once where it landed: the confirmation belongs
@@ -8346,8 +8372,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         ),
         h(
           'div',
-          { className: 'tools' },
-          h('button', { type: 'button', className: 'tool', onClick: onCreate, title: '勾选片段，生成一条新的总结' }, h('span', { className: 'tool-icon' }, '＋'), '新建总结'),
+          { className: 'tools summary-tools' },
+          h('button', { type: 'button', className: 'tool is-accent', onClick: onCreate, title: '勾选片段，生成一条新的总结' }, h('span', { className: 'tool-icon' }, '＋'), '新建总结'),
           h('span', { className: 'count' }, searching ? `${matched.length} / ${items.length} 条` : `${items.length} 条`),
         ),
         searching && matched.length === 0
@@ -11462,13 +11488,6 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       /** Whether every listed group is folded, so the bulk control can offer the other way. */
       const allFolded = sessionGroups.length > 0 && sessionGroups.every(([id]) => collapsed.has(id));
 
-      const summaryCountLabel = (() => {
-        if (mode !== 'summaries') return '';
-        const all = summaryStore.items();
-        const searching = String(query ?? '').trim() !== '';
-        return searching ? `${filterSummaries(all, query).length} / ${all.length} 条` : `${all.length} 条`;
-      })();
-
       const header = h(
         'div',
         { className: 'hd' },
@@ -11529,7 +11548,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             'span',
             { className: 'count' },
             mode === 'summaries'
-              ? summaryCountLabel
+              ? null
               : mode === 'all'
                 ? `${overviewCount} 条`
                 : `${sessionId ? store.count(sessionId) : 0} 条`,
@@ -11784,13 +11803,15 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 'div',
                 { className: 'scroll', onScroll: () => cardState.scrollQuiet() },
                 namesSection,
-                sessionGroups.map(([id, group]) =>
+                sessionGroups.map(([id, group], index) =>
                   h(
                     'div',
                     {
                       key: id,
-                      className: `group-block${pulseId === id ? ' is-pulse' : ''}`,
+                      className: `group-block${pulseId === id ? ' is-pulse' : ''}${group.collapsed ? ' is-folded' : ''}`,
                       'data-session': id,
+                      'data-parity': String(index % 2),
+                      'data-current': id === sessionId ? '' : undefined,
                       ref: (node) => {
                         // A braced body on purpose: React treats a callback ref's return
                         // value as a cleanup function, and `delete` returns true — so an
@@ -11802,18 +11823,21 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                     },
                     h(
                       'div',
-                      { className: 'group' },
-                      h(
-                        'button',
-                        {
-                          type: 'button',
-                          className: 'group-fold',
-                          'aria-expanded': group.collapsed ? 'false' : 'true',
-                          title: group.collapsed ? '展开这个会话的片段' : '收起这个会话的片段',
-                          onClick: () => fold(id),
+                      {
+                        className: 'group',
+                        role: 'button',
+                        tabIndex: 0,
+                        'aria-expanded': group.collapsed ? 'false' : 'true',
+                        title: group.collapsed ? '展开这个会话的片段' : '收起这个会话的片段',
+                        onClick: () => fold(id),
+                        onKeyDown: (event) => {
+                          if (event.key !== 'Enter' && event.key !== ' ') return;
+                          event.preventDefault();
+                          fold(id);
                         },
-                        group.collapsed ? '▸' : '▾',
-                      ),
+                      },
+                      h('span', { className: 'group-fold', 'aria-hidden': 'true' }, group.collapsed ? '▸' : '▾'),
+                      h('span', { className: 'group-mark', 'aria-hidden': 'true' }),
                       h('span', { className: 'group-name' }, group.title),
                       presenceById.get(id) === 'missing'
                         ? h(
@@ -11829,35 +11853,39 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                     ),
                     group.collapsed
                       ? null
-                      : group.pins.map((pin) =>
-                          h(PinCard, {
-                            key: pin.id,
-                            sessionId: id,
-                            pin,
-                            current: isCurrent && id === sessionId,
-                            selecting,
-                            selected: isSelectedId(pin.id),
-                            onToggleSelect: (id) => toggleSelectedId(id),
-                            missingSession: presenceById.get(id) === 'missing',
-                            selecting,
-                            selected: isSelectedId(pin.id),
-                            onToggleSelect: (id) => toggleSelectedId(id),
-                            // A card in 「全部」 is a full citizen, addressed to its own
-                            // conversation: it quotes, and it edits that conversation's tags.
-                            // It used to get `taggable: false` plus a no-op tag writer, which
-                            // did not make it read-only — the editor still opened on a click —
-                            // it only made every edit fail with a message about a tag the
-                            // passage never had.
-                            taggable: true,
-                            cardState,
-                            onQuote: (target) => quotePin(target, id),
-                            onTagChange: (action, tag) => changeTag(pin, id, action, tag),
-                            // Only the group matching the conversation on screen can be
-                            // jumped to; the others are here to be read, quoted and tagged.
-                            foreign: id !== sessionId,
-                            context,
-                          }),
-                        ),
+                      : h(
+                          'div',
+                          { className: 'group-body' },
+                          group.pins.map((pin) =>
+                            h(PinCard, {
+                              key: pin.id,
+                              sessionId: id,
+                              pin,
+                              current: isCurrent && id === sessionId,
+                              selecting,
+                              selected: isSelectedId(pin.id),
+                              onToggleSelect: (id) => toggleSelectedId(id),
+                              missingSession: presenceById.get(id) === 'missing',
+                              selecting,
+                              selected: isSelectedId(pin.id),
+                              onToggleSelect: (id) => toggleSelectedId(id),
+                              // A card in 「全部」 is a full citizen, addressed to its own
+                              // conversation: it quotes, and it edits that conversation's tags.
+                              // It used to get `taggable: false` plus a no-op tag writer, which
+                              // did not make it read-only — the editor still opened on a click —
+                              // it only made every edit fail with a message about a tag the
+                              // passage never had.
+                              taggable: true,
+                              cardState,
+                              onQuote: (target) => quotePin(target, id),
+                              onTagChange: (action, tag) => changeTag(pin, id, action, tag),
+                              // Only the group matching the conversation on screen can be
+                              // jumped to; the others are here to be read, quoted and tagged.
+                              foreign: id !== sessionId,
+                              context,
+                            }),
+                          ),
+                      ),
                   ),
                 ),
               );
