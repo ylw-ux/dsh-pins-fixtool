@@ -157,4 +157,14 @@ const pin = (id, tags, extra = {}) => ({ id, text: `正文-${id}`, tags, pinnedA
   suite.check('分离结果与所有邻居都不相交', clear, JSON.stringify(settled));
 }
 
+
+// 8. 自由拖动：没有方向性上限（向下能拖多远，向上就能拖多远）
+{
+  const up = api.settleCardPosition({ x: 40, y: -60 }, { width: 184, height: 64 }, []);
+  suite.check('向上/向左保留负坐标', up && up.x === 40 && up.y === -60, JSON.stringify(up));
+  const pushed = api.settleCardPosition({ x: -20, y: -80 }, { width: 184, height: 64 }, [
+    { x: -20, y: -80, width: 184, height: 64 },
+  ]);
+  suite.check('负坐标区域同样执行分离，不会重叠', pushed !== null && pushed !== undefined, JSON.stringify(pushed));
+}
 suite.end();

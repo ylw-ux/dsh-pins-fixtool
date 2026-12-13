@@ -8718,8 +8718,12 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     function settleCardPosition(candidate, box, obstacles, options) {
       const gap = Number.isFinite(options?.gap) ? options.gap : 12;
       const rounds = Number.isFinite(options?.rounds) ? options.rounds : 12;
-      let x = Math.max(0, Number(candidate?.x) || 0);
-      let y = Math.max(0, Number(candidate?.y) || 0);
+      // No boundary clamp: dragging down and dragging up must be the same gesture. The clamp to
+      // `>= 0` used to make up/left stop at the grid's edge while down/right stayed free, which
+      // read as "this direction is broken". Cards outside the initial viewport are recoverable
+      // with 「整理」 and 「适应窗口」, both of which compute the union of base + offsets.
+      let x = Number(candidate?.x) || 0;
+      let y = Number(candidate?.y) || 0;
       const list = Array.isArray(obstacles) ? obstacles : [];
       for (let round = 0; round < rounds; round += 1) {
         let moved = false;
@@ -8728,12 +8732,10 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           const overlapY = Math.min(y + box.height + gap, other.y + other.height + gap) - Math.max(y, other.y);
           if (overlapX <= 0 || overlapY <= 0) continue;
           if (overlapX < overlapY) {
-            const choices = [other.x - box.width - gap, other.x + other.width + gap].filter((value) => value >= 0);
-            if (choices.length === 0) return null;
+            const choices = [other.x - box.width - gap, other.x + other.width + gap];
             x = choices.sort((left, right) => Math.abs(left - x) - Math.abs(right - x))[0];
           } else {
-            const choices = [other.y - box.height - gap, other.y + other.height + gap].filter((value) => value >= 0);
-            if (choices.length === 0) return null;
+            const choices = [other.y - box.height - gap, other.y + other.height + gap];
             y = choices.sort((left, right) => Math.abs(left - y) - Math.abs(right - y))[0];
           }
           moved = true;
@@ -9016,13 +9018,43 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         const offset = offsets[id];
         return offset ? { x: base.x + offset.x, y: base.y + offset.y } : base;
       };
+      /** The union of the deterministic layout and every committed offset, plus the centre card. */
+      const worldBounds = () => {
+        const world = layerLayout();
+        const box = world?.box;
+        if (!world || !box) return null;
+        let minX = 0;
+        let minY = 0;
+        let maxX = world.width;
+        let maxY = world.height;
+        for (const node of layerNodes) {
+          const position = positionOf(node.id);
+          if (!position) continue;
+          if (position.x < minX) minX = position.x;
+          if (position.y < minY) minY = position.y;
+          if (position.x + box.width > maxX) maxX = position.x + box.width;
+          if (position.y + box.height > maxY) maxY = position.y + box.height;
+        }
+        if (pinGraph && pinLayout) {
+          const center = pinLayout.center;
+          if (center.x < minX) minX = center.x;
+          if (center.y < minY) minY = center.y;
+          if (center.x + center.width > maxX) maxX = center.x + center.width;
+          if (center.y + center.height > maxY) maxY = center.y + center.height;
+        }
+        return { minX, minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
+      };
       const fitView = () => {
         if (size.width <= 0 || size.height <= 0) return;
         flushSettle();
-        const world = layerLayout();
-        if (!world) return;
-        const k = Math.max(0.35, Math.min(1, (size.width - 32) / world.width, (size.height - 32) / world.height));
-        setView({ k, x: (size.width - world.width * k) / 2, y: (size.height - world.height * k) / 2 });
+        const bounds = worldBounds();
+        if (!bounds) return;
+        const k = Math.max(0.35, Math.min(1, (size.width - 32) / bounds.width, (size.height - 32) / bounds.height));
+        setView({
+          k,
+          x: (size.width - bounds.width * k) / 2 - bounds.minX * k,
+          y: (size.height - bounds.height * k) / 2 - bounds.minY * k,
+        });
       };
       /** One card's position, written straight to the DOM during a gesture. */
       const writeCardAt = (element, x, y) => {
@@ -9335,15 +9367,15 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         // Fit once per layer: the first measurement after entering (or leaving) a drill-down.
         // Resizing the window must not yank the viewport back from wherever the user panned it.
         if (fittedFor.current === focus) return;
-        const world = pinGraph ? pinLayout : mapLayout;
-        if (!world) return;
+        const bounds = worldBounds();
+        if (!bounds) return;
         fittedFor.current = focus;
-        if (focus === null) {
-          setView({ k: 1, x: 0, y: 0 });
-          return;
-        }
-        const k = Math.max(0.35, Math.min(1, (size.width - 32) / world.width, (size.height - 32) / world.height));
-        setView({ k, x: (size.width - world.width * k) / 2, y: (size.height - world.height * k) / 2 });
+        const k = Math.max(0.35, Math.min(1, (size.width - 32) / bounds.width, (size.height - 32) / bounds.height));
+        setView({
+          k,
+          x: (size.width - bounds.width * k) / 2 - bounds.minX * k,
+          y: (size.height - bounds.height * k) / 2 - bounds.minY * k,
+        });
         // eslint-disable-next-line react-hooks/exhaustive-deps
       }, [focus, size.width, size.height]);
       React.useEffect(() => {
