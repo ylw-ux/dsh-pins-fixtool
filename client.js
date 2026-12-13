@@ -8370,12 +8370,6 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 ),
           ),
         ),
-        h(
-          'div',
-          { className: 'tools summary-tools' },
-          h('button', { type: 'button', className: 'tool is-accent', onClick: onCreate, title: '勾选片段，生成一条新的总结' }, h('span', { className: 'tool-icon' }, '＋'), '新建总结'),
-          h('span', { className: 'count' }, searching ? `${matched.length} / ${items.length} 条` : `${items.length} 条`),
-        ),
         searching && matched.length === 0
           ? h(
               'div',
@@ -11487,6 +11481,13 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 
       /** Whether every listed group is folded, so the bulk control can offer the other way. */
       const allFolded = sessionGroups.length > 0 && sessionGroups.every(([id]) => collapsed.has(id));
+      // The summary view's fixed action row shows the same numbers the list is filtered by.
+      const summaryCountText = (() => {
+        if (mode !== 'summaries') return '';
+        const all = summaryStore.items();
+        const searching = String(query ?? '').trim() !== '';
+        return searching ? `${filterSummaries(all, query).length} / ${all.length} 条` : `${all.length} 条`;
+      })();
 
       const header = h(
         'div',
@@ -11578,7 +11579,25 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               h('button', { type: 'button', className: 'tool', onClick: () => setSelectionActive(false) }, '取消'),
             )
           : mode === 'summaries'
-            ? null
+            ? h(
+                'div',
+                { className: 'tools summary-tools' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'tool is-accent',
+                    title: '勾选片段，生成一条新的总结',
+                    onClick: () => {
+                      switchMode('all');
+                      setSelectionActive(true);
+                    },
+                  },
+                  h('span', { className: 'tool-icon' }, '＋'),
+                  '新建总结',
+                ),
+                h('span', { className: 'count' }, summaryCountText),
+              )
             : h(
           'div',
           { className: 'tools' },
