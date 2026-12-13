@@ -3075,14 +3075,16 @@ window.__ModuleLoader__.load({
 /* 一个对话一节：标题是节顶的一条通栏，左右与顶部都撑满（由节的圆角裁切），下面是卡片区。
    不做粘性覆盖——覆盖层透出的问题来自半透明 hover 与内边距，通栏标题不需要覆盖任何东西。
    当前对话用蓝条 + 蓝色描边标出。 */
-.dsh-pins-root .group-block{display:flex;flex-direction:column;margin:0 0 10px;padding:0;
+.dsh-pins-root .group-block{position:relative;display:flex;flex-direction:column;margin:0 0 10px;padding:0;
   border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);
-  background:var(--dsw-alias-bg-layer-1);overflow:hidden}
+  background:var(--dsw-alias-bg-layer-1);overflow:clip}
 .dsh-pins-root .group-block[data-parity="1"]{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 72%,var(--dsw-alias-bg-layer-1))}
 .dsh-pins-root .group-block[data-current]{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 30%,var(--dsw-alias-border-l1))}
-.dsh-pins-root .group-block>.group{display:flex;align-items:center;gap:6px;white-space:normal;cursor:pointer;
-  margin:0;padding:8px 10px;border:0;border-bottom:1px solid var(--dsw-alias-border-l1);
-  border-radius:0;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);
+.dsh-pins-root .group-block>.group{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:6px;
+  white-space:normal;cursor:pointer;margin:0;padding:8px 10px;
+  border:0;border-bottom:1px solid var(--dsw-alias-border-l1);
+  border-radius:0;
+  background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);
   transition:color 140ms ease}
 .dsh-pins-root .group-block[data-parity="1"]>.group{background:var(--dsw-alias-bg-overlay)}
 .dsh-pins-root .group-block[data-current]>.group{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 7%,var(--dsw-alias-bg-overlay));
