@@ -3106,7 +3106,15 @@ window.__ModuleLoader__.load({
   background:var(--dsw-alias-interactive-bg-hover-solid);color:var(--dsw-alias-label-tertiary);
   font-size:var(--dsw-font-xxxs-11-font-size,11px);font-weight:400;line-height:16px}
 .dsh-pins-root .group-body{display:flex;flex-direction:column;padding:8px}
-.dsh-pins-root .group-block.is-folded>.group{border-bottom-color:transparent}
+/* 收起时让标题盒自己就是整个收起块：节的边框与底色让位，标题补上边框与圆角。
+   这样"标题高度"和"收起后的整块高度"是同一个盒子，不会有 1~2px 的缝。 */
+.dsh-pins-root .group-block.is-folded{border:0;background:transparent}
+.dsh-pins-root .group-block.is-folded>.group{border:1px solid var(--dsw-alias-border-l1);
+  border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-2)}
+.dsh-pins-root .group-block.is-folded[data-parity="1"]>.group{background:var(--dsw-alias-bg-overlay)}
+.dsh-pins-root .group-block.is-folded[data-current]>.group{
+  border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 30%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 7%,var(--dsw-alias-bg-overlay))}
 .dsh-pins-root .group-body>.dsh-pins-card:last-child{margin-bottom:0}
 .dsh-pins-root .group-block.is-pulse{animation:dsh-pins-group-pulse 1.4s ease-out}
 @keyframes dsh-pins-group-pulse{
