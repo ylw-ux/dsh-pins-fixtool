@@ -3072,22 +3072,25 @@ window.__ModuleLoader__.load({
    units would then allow a card taller than the list itself. */
 .dsh-pins-root .scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:8px;
   container-type:size;scrollbar-width:thin;scrollbar-color:var(--dsw-alias-scrollbar-bg-l2) transparent}
-/* 一个对话一节：外框 + 粘性标题 + 深浅交替的底色。展开很多片段时，
-   标题在它自己那节内滚动时停在顶部，当前对话用蓝条标记。 */
-.dsh-pins-root .group-block{margin:0 0 8px;border:1px solid var(--dsw-alias-border-l1);
-  border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1)}
+/* 一个对话一节：外层是深浅交替的分节，标题是节内独立的小盒子。
+   不做粘性覆盖：覆盖时必须用不透明背景，而 hover 的浅灰底一旦半透明，下面的内容就会透出来；
+   标题独立成盒后既不遮挡内容，也不需要为 hover 猜一个不透明色。当前对话用蓝条 + 蓝色描边标出。 */
+.dsh-pins-root .group-block{display:flex;flex-direction:column;gap:6px;margin:0 0 10px;
+  padding:6px 8px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);
+  background:var(--dsw-alias-bg-layer-1)}
 .dsh-pins-root .group-block[data-parity="1"]{background:color-mix(in srgb,var(--dsw-alias-bg-layer-2) 72%,var(--dsw-alias-bg-layer-1))}
 .dsh-pins-root .group-block[data-current]{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 30%,var(--dsw-alias-border-l1))}
-.dsh-pins-root .group-block>.group{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:6px;
-  margin:0;padding:7px 8px;white-space:normal;cursor:pointer;
-  border-bottom:1px solid var(--dsw-alias-border-l1);
-  border-radius:var(--dsw-radius-md) var(--dsw-radius-md) 0 0;
-  background:inherit;color:var(--dsw-alias-label-secondary)}
-.dsh-pins-root .group-block.is-folded>.group{border-bottom-color:transparent;border-radius:var(--dsw-radius-md)}
-.dsh-pins-root .group-block>.group:hover{background:color-mix(in srgb,var(--dsw-alias-interactive-bg-hover) 65%,var(--dsw-alias-bg-layer-1))}
-.dsh-pins-root .group-block[data-parity="1"]>.group:hover{background:color-mix(in srgb,var(--dsw-alias-interactive-bg-hover) 65%,var(--dsw-alias-bg-layer-2))}
+.dsh-pins-root .group-block>.group{display:flex;align-items:center;gap:6px;white-space:normal;cursor:pointer;
+  margin:0;padding:6px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);
+  background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);
+  transition:border-color 140ms ease,color 140ms ease}
+.dsh-pins-root .group-block[data-parity="1"]>.group{background:var(--dsw-alias-bg-overlay)}
+.dsh-pins-root .group-block[data-current]>.group{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 28%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 7%,var(--dsw-alias-bg-overlay))}
+.dsh-pins-root .group-block>.group:hover{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}
+.dsh-pins-root .group-block[data-current]>.group:hover{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,var(--dsw-alias-border-l2))}
 .dsh-pins-root .group-block>.group:focus-visible{outline:none;
-  box-shadow:inset 0 0 0 2px var(--dsw-alias-state-business-primary)}
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--dsw-alias-state-business-primary) 32%,transparent)}
 .dsh-pins-root .group-mark{flex:none;width:3px;height:14px;border-radius:2px;background:var(--dsw-alias-border-l2)}
 .dsh-pins-root .group-block[data-current] .group-mark{background:var(--dsw-alias-state-business-primary)}
 .dsh-pins-root .group-fold{flex:none;width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;
@@ -3097,13 +3100,15 @@ window.__ModuleLoader__.load({
 .dsh-pins-root .group-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   color:var(--dsw-alias-label-primary);font-weight:600;font-size:var(--dsw-font-xxs-12-font-size,12px)}
 .dsh-pins-root .group-count{flex:none;padding:0 7px;border-radius:999px;line-height:16px;
-  background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);
+  background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);
   color:var(--dsw-alias-label-secondary);font-weight:500;font-size:var(--dsw-font-xxxs-11-font-size,11px);
   font-variant-numeric:tabular-nums}
 .dsh-pins-root .group-why{flex:none;padding:1px 6px;border-radius:999px;
   background:var(--dsw-alias-interactive-bg-hover-solid);color:var(--dsw-alias-label-tertiary);
   font-size:var(--dsw-font-xxxs-11-font-size,11px);font-weight:400;line-height:16px}
-.dsh-pins-root .group-body{display:flex;flex-direction:column;padding:6px 8px 8px}
+.dsh-pins-root .group-body{display:flex;flex-direction:column;padding:0}
+.dsh-pins-root .group-block.is-folded{padding-bottom:6px}
+.dsh-pins-root .group-body>.dsh-pins-card:last-child{margin-bottom:0}
 .dsh-pins-root .group-block.is-pulse{animation:dsh-pins-group-pulse 1.4s ease-out}
 @keyframes dsh-pins-group-pulse{
   0%{box-shadow:0 0 0 2px color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,transparent)}
