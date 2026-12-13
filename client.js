@@ -9348,6 +9348,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         // A native listener: React's wheel handler is passive, so preventDefault there would be
         // ignored and the transcript behind the map would scroll while zooming.
         const onWheel = (event) => {
+          // Zooming mid-pan would desync the pan's captured k from the world transform it keeps
+          // writing; the gesture owns the transform until the pointer is released.
+          if (panRef.current) return;
           event.preventDefault();
           const rect = body.getBoundingClientRect();
           const sx = event.clientX - rect.left;
