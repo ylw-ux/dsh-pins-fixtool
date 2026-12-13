@@ -6,7 +6,7 @@
 const { sandbox, createSuite } = require('./lib');
 
 const api = sandbox(
-  ['anchorQuote', 'normalizeSummarySource', 'normalizeSummary', 'normalizeSummariesState',
+  ['anchorQuote', 'normalizeSummarySource', 'normalizeSummary', 'normalizeSummariesState', 'summaryMatches', 'filterSummaries',
   'summaryLastActivity', 'summarySourceBlock', 'buildSummaryPrompt', 'suggestSummaryTitle', 'normalizeTag', 'normalizeSort', 'backupObject', 'backupNumber', 'backupString', 'backupTags', 'backupAnchor', 'backupPin', 'backupSession', 'parseBackup', 'contentSignatureOf', 'slotKeyOf', 'textKeyOf', 'diffPins', 'queueTagUnion', 'planImport'],
   {
     constants: [
@@ -107,6 +107,25 @@ suite.check('超长标题加省略号', api.suggestSummaryTitle('这是一个非
   suite.check('24h 内的草稿保留', state.items.some((item) => item.id === 'fresh'));
   suite.check('超过 24h 的草稿被清理', !state.items.some((item) => item.id === 'expired'));
   suite.check('正式总结不受草稿 TTL 影响', state.items.some((item) => item.id === 'saved-old'));
+}
+
+// 总结搜索：同一个框搜标题、正文、来源会话名与摘录
+{
+  const items = [
+    { id: 'a', title: '存储设计取舍', body: '核心是压缩与回放', sources: [{ sessionTitle: '会话一', excerpt: '摘录甲' }] },
+    { id: 'b', title: 'UI 笔记', body: '卡片与边', sources: [{ sessionTitle: '片段地图讨论', excerpt: '摘录乙' }] },
+  ];
+  suite.check('空查询 → 全部', api.filterSummaries(items, '').length === 2 && api.filterSummaries(items, '   ').length === 2);
+  suite.check('标题命中', api.filterSummaries(items, '存储').map((item) => item.id).join(',') === 'a');
+  suite.check('正文命中', api.filterSummaries(items, '压缩').map((item) => item.id).join(',') === 'a');
+  suite.check('来源会话名命中', api.filterSummaries(items, '片段地图').map((item) => item.id).join(',') === 'b');
+  suite.check('来源摘录命中', api.filterSummaries(items, '摘录乙').map((item) => item.id).join(',') === 'b');
+  suite.check(
+    '多个词是 AND',
+    api.filterSummaries(items, 'UI 卡片').map((item) => item.id).join(',') === 'b' && api.filterSummaries(items, 'UI 压缩').length === 0,
+  );
+  suite.check('无命中 → 空', api.filterSummaries(items, '不存在的词').length === 0);
+  suite.check('坏输入不抛', api.filterSummaries(null, 'x').length === 0 && api.summaryMatches(undefined, 'x') === false);
 }
 
 suite.end();

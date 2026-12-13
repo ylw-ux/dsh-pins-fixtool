@@ -8255,7 +8255,34 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     }
 
     /** The third view: saved summaries, newest first. */
-    function SummaryList({ onOpen, onCreate }) {
+    /**
+     * Whether one summary matches the panel's search box.
+     *
+     * The same box filters pins, so people type the same kind of words here: a title, a sentence
+     * from the body, or a source conversation's name. Terms are whitespace-separated and all must
+     * appear (AND), case-insensitive — the behaviour a reader expects from one search box that
+     * spans two kinds of records.
+     */
+    function summaryMatches(item, query) {
+      const terms = String(query ?? '')
+        .trim()
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean);
+      if (terms.length === 0) return true;
+      const sources = Array.isArray(item?.sources)
+        ? item.sources.map((source) => `${source?.sessionTitle ?? ''} ${source?.excerpt ?? ''}`)
+        : [];
+      const haystack = [String(item?.title ?? ''), String(item?.body ?? ''), ...sources].join('\n').toLowerCase();
+      return terms.every((term) => haystack.includes(term));
+    }
+
+    /** The summaries the search box keeps, in store order. */
+    function filterSummaries(items, query) {
+      return (Array.isArray(items) ? items : []).filter((item) => summaryMatches(item, query));
+    }
+
+    function SummaryList({ onOpen, onCreate, query = '', onClearSearch }) {
       const [items, setItems] = React.useState(() => summaryStore.items());
       React.useEffect(() => summaryStore.subscribe(() => setItems(summaryStore.items())), []);
       const [tasks, setTasks] = React.useState(() => summaryTaskState.items);
@@ -8278,6 +8305,10 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         const timer = window.setInterval(() => setNow(Date.now()), 1000);
         return () => window.clearInterval(timer);
       }, [tasks]);
+      const searching = String(query ?? '').trim() !== '';
+      const matched = filterSummaries(items, query);
+      // A running generation has no title or body to match yet; while searching it would be noise.
+      const visibleTasks = searching ? [] : tasks;
       if (items.length === 0 && tasks.length === 0) {
         return h(
           'div',
@@ -8290,7 +8321,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       return h(
         'div',
         { className: 'scroll' },
-        tasks.map((task) =>
+        visibleTasks.map((task) =>
           h(
             'div',
             { key: task.id, className: 'summary-card is-task' },
@@ -8317,9 +8348,20 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           'div',
           { className: 'tools' },
           h('button', { type: 'button', className: 'tool', onClick: onCreate, title: '勾选片段，生成一条新的总结' }, h('span', { className: 'tool-icon' }, '＋'), '新建总结'),
-          h('span', { className: 'count' }, `${items.length} 条`),
+          h('span', { className: 'count' }, searching ? `${matched.length} / ${items.length} 条` : `${items.length} 条`),
         ),
-        items.map((item) =>
+        searching && matched.length === 0
+          ? h(
+              'div',
+              { className: 'empty' },
+              h('b', null, '没有匹配的总结'),
+              `没有标题、正文或来源包含「${String(query).trim()}」的总结。`,
+              onClearSearch
+                ? h('button', { type: 'button', className: 'mini', onClick: onClearSearch }, '清除搜索')
+                : null,
+            )
+          : null,
+        matched.map((item) =>
           h(
             'div',
             { key: item.id, className: 'summary-card', role: 'button', tabIndex: 0, onClick: () => onOpen(item.id), onKeyDown: (event) => (event.key === 'Enter' || event.key === ' ' ? onOpen(item.id) : null) },
@@ -11420,6 +11462,13 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       /** Whether every listed group is folded, so the bulk control can offer the other way. */
       const allFolded = sessionGroups.length > 0 && sessionGroups.every(([id]) => collapsed.has(id));
 
+      const summaryCountLabel = (() => {
+        if (mode !== 'summaries') return '';
+        const all = summaryStore.items();
+        const searching = String(query ?? '').trim() !== '';
+        return searching ? `${filterSummaries(all, query).length} / ${all.length} 条` : `${all.length} 条`;
+      })();
+
       const header = h(
         'div',
         { className: 'hd' },
@@ -11449,16 +11498,12 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           h('button', { type: 'button', 'data-on': mode === 'all' ? '' : undefined, onClick: () => switchMode('all') }, '全部'),
           h('button', { type: 'button', 'data-on': mode === 'summaries' ? '' : undefined, onClick: () => switchMode('summaries') }, '总结'),
         ),
-        // The pin search does not filter the summary list, so in that view it is not shown: a
-        // control that cannot change what is on screen is worse than no control.
-        mode === 'summaries'
-          ? null
-          : h(
+        h(
           'div',
           { className: 'search' },
           h('input', {
             value: query,
-            placeholder: '搜索固定内容或标签',
+            placeholder: mode === 'summaries' ? '搜索总结标题、正文或来源' : '搜索固定内容或标签',
             onChange: (event) => setQuery(event.target.value),
             onKeyDown: (event) => {
               if (event.key === 'Escape') {
@@ -11483,7 +11528,11 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           h(
             'span',
             { className: 'count' },
-            mode === 'all' ? `${overviewCount} 条` : `${sessionId ? store.count(sessionId) : 0} 条`,
+            mode === 'summaries'
+              ? summaryCountLabel
+              : mode === 'all'
+                ? `${overviewCount} 条`
+                : `${sessionId ? store.count(sessionId) : 0} 条`,
           ),
         ),
         selecting
@@ -11719,6 +11768,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             switchMode('all');
             setSelectionActive(true);
           },
+          query,
+          onClearSearch: () => setQuery(''),
         });
       } else if (mode === 'all') {
         body =
