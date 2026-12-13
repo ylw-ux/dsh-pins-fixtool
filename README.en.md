@@ -2,26 +2,27 @@
 
 [中文](README.md) | **English**
 
-> Pin selected passages from a conversation into a right-sidebar note wall. Click one to jump back to its source, or type `@` in the composer to quote it into your message.
+> Pin selected passages from a conversation into a right-sidebar note wall. Click one to jump back to its source, or type `@` in the composer to quote it into your message. Overlapping selections merge into one passage, and every pin can be laid out as a map.
 
 A Web UI plugin for [DeepSeek Harness](https://github.com/deepseek-ai). What gets lost while reading a long reply is *where was I, and which sentences actually mattered* — select, pin, come back. That is the whole of it.
 
-## What's new: 1.2.0 (2026-11-22)
+## What's new: 1.3.0 (2026-12-13)
 
-**This release makes your data portable.** Settings gains "Backup & restore": export a JSON backup, import it after moving machines or clearing site data.
+**This release turns what you have read into assets: overlapping selections merge into one passage, and every pin can be laid out as a map of conversations and passages.**
 
 | Change | What it does |
 |---|---|
-| **Export** | Settings › Backup & restore: everything or the current conversation; if the download is refused, the text is copied to the clipboard and the notice says which path was used |
-| **Import** | Pick a file → preview (new / duplicate / conflict / invalid) → confirm. **Merge only, never delete** |
-| **Conflicts** | Same id with different content keeps the local copy by default; tick rows to overwrite, or open the full diff in a new tab |
-| **Report** | A one-line summary plus a JSON report file after the import |
-| **Sessions not on this machine** | An imported passage whose conversation is gone is marked "原会话不在本机": readable, copyable, not jumpable (derived at render time, never stored) |
-| **One check command** | `npm run check` runs the guards and 13 probes |
+| **Merged pins** | A new selection that overlaps a filed passage is merged into it (WeChat Reading semantics): the span is the union, tags are unioned, the earliest id and pin time win. Touching ends stay separate; a selection contained in an existing passage only gets a notice |
+| **Fragment map** | A tab next to 「对话」 and 「轨迹」: the global layer shows conversations that have pins, with edges only where one summary cites both sides; clicking a conversation drills into its passages, connected by tags shared inside that conversation |
+| **Map interactions** | Hover tracing (connected nodes and edges stay lit, the rest fades); cards drag freely in all four directions and settle without overlapping; 「整理 / 适应窗口 / 重置」; clicking the centre returns to the conversation, clicking a passage jumps to it (with a waiting state) |
+| **Summary search** | The 「总结」 view finally searches: title, body, source conversation names and excerpts; multiple terms are AND; the count shows hits / total |
+| **Sidebar polish** | The view switch is a segmented control (selected = pale blue + accent bar); 「全部」 is sectioned per conversation with a full-width header that sticks while scrolling, alternating surfaces, and a blue marker for the current conversation |
+| **Fixes** | F-01 – F-30: one text projection, folded content reachable, import report pages, retries keep their model, streaming verdicts, honest clipboard/download results, per-conversation export no longer carries global assets, consistent Markdown rendering and truncation |
+| **One check command** | `npm run check`: 27 steps / 24 probes |
 
-**Compatibility**: the data format is unchanged; backup files additionally carry derivable fields (`text` / `quote` / `rawQuote`) so they restore across versions. An import never overwrites or deletes local passages unless you tick a conflict row.
+**Compatibility**: the data format is unchanged and a 1.2.0 backup imports directly. The map needs the host's `conversation.view` slot; on older hosts the tab simply does not appear, and nothing else is affected.
 
-> The earlier 1.1.1 only fixed the version number in the README shipped inside the npm package; its code is 1.1.0.
+> Earlier, 1.2.0 made your data portable (JSON backup and restore); 1.1.1 only fixed the version number inside the packaged README.
 ## Install
 
 Requires the Harness Web UI (`dsh web`). One command — it also **selects the bundle into your profile** for you:
@@ -77,7 +78,7 @@ Select text in the conversation; an action bar appears above the selection:
 > **DSH 0.2.2 ships its own selection toolbar, 「引用文本」 (Quote text).** Both are shown by default: the host's above the selection, this plugin's below it (pin / tag / quote live on the lower one).
 > To keep only one, go to **Settings → Plugins → Pinned passages › Selection toolbar**.
 
-- **The same passage is never filed twice**: a selection that overlaps a filed passage is refused and the existing one is revealed (touching ends do not count).
+- **Overlapping selections merge**: a selection that intersects a filed passage is merged into it (span and tags are unioned); touching ends stay two passages; a selection contained in an existing one only gets a notice; pinning exactly the same span again unpins it. See section 9
 
 ### 2. Marks in the transcript: hover and click
 
@@ -170,8 +171,10 @@ Recalculates after pinning, deleting or re-tagging.
 
 | Action | Effect |
 |---|---|
-| Header | Two views (this conversation / all), four sort orders, search, multi-select tag filter, tag management, Markdown outline export |
-| Filters in the two views | **Kept separately**: a tag or search term chosen in 「全部」 does not follow you into 「本对话」, and is still there when you come back. Sort order is a global preference and is remembered |
+| Header | Three views (this conversation / all / summaries), four sort orders, search, multi-select tag filter, tag management, Markdown outline export |
+| 「全部」 | Sectioned per conversation: a full-width header that sticks while scrolling, alternating surfaces, and a blue marker for the current conversation |
+| 「总结」 | Generate and review summaries; search title / body / source; 「新建总结」 and the count live in the fixed header (button left, count right) |
+| Filters | The two pin views **keep separate filters**: a tag or search term chosen in 「全部」 does not follow you into 「本对话」, and is still there when you come back. Sort order is a global preference. The summaries view shares the same search term |
 | Left sidebar foot | The 「固定片段」 entry, with a count |
 | Reference chip in the composer | Click it: the side panel opens and that card pulses |
 
@@ -202,12 +205,51 @@ After the import you get a one-line summary and a JSON report file (outcome and 
 
 Both export and import use the download-plus-clipboard channel: if the browser refuses the download, the text is copied to the clipboard and the notice says which path was used.
 
+### 9. Merged pins: extending the same passage
+
+When a new selection **intersects** a filed passage, it is no longer refused — it is merged:
+
+| New selection vs. existing | Result |
+|---|---|
+| Intersects (even one character) | Merged: span is the union, tags are unioned; the earliest id and pin time survive, and the card keeps its place |
+| Touching ends | Two separate passages |
+| Exactly the same | Nothing is added; the toolbar says 「取消固定」 |
+| Contained in an existing passage | Nothing is added; it says 「已包含在内」 |
+| A legacy passage without raw intervals | Not merged; refused as before (compatibility covers only the last version or two) |
+
+A merge only rewrites the anchor and the text; it never adds a record. Tags are a set, so they are unioned. If the merged passage exceeds 2000 characters it is truncated from the start and marked 「已截断」.
+
+### 10. The fragment map
+
+A 「片段地图」 tab next to 「对话」 and 「轨迹」 in the main column:
+
+| Level | Nodes | Edges | Interactions |
+|---|---|---|---|
+| Global | Conversations that have pins | **One summary citing both sides** (weight = how many such summaries) | Click a conversation → drill in; click empty space → back |
+| Drilled | That conversation's passages + the conversation itself | **Tags shared inside this conversation**; tags on more than 8 passages become a legend | Hover popover; click a passage to jump; click the centre to return to the conversation |
+
+- **No relation, no line**: with no cross-conversation summary the global layer is a field of loose conversations — that is the truth, and no weak links are invented
+- **Hover tracing**: nodes and edges connected to the card under the pointer stay lit, the rest fade
+- **Dragging**: cards drag freely in every direction; on release they separate so **no two cards overlap**; positions live in memory only and reset on reload
+- **Camera**: drag empty space to pan, wheel to zoom around the pointer; 「整理」 clears drag offsets, 「适应窗口」 frames the base layout plus dragged cards, 「重置」 returns to 1:1
+- **Jumping**: clicking a passage switches back to the conversation and locates it; a waiting card says 「正在切到对话并定位…」 and failures explain themselves
+
+### 11. The summaries view
+
+The 「总结」 view generates and reviews summaries; the generation flow is in section 5.
+
+- **Search**: title, body, source conversation names and excerpts all match; multiple terms are AND; the count shows hits / total, and an empty result offers 「清除搜索」
+- **Action row**: fixed in the panel header — 「新建总结」 on the left, the count on the right; it does not scroll away with the list
+- Export currently covers pins only; exporting summaries is not implemented (the summaries view refuses explicitly instead of exporting the wrong thing)
+
 ## What it does not do
 
 - **No Markdown parsing, no HTML snapshots.** What is stored is the text you selected, plus its turn and offset — readable and portable.
 - **It never switches your conversation.** Clicking a card from another conversation in 「全部」 explains itself instead of moving you out of what you are reading.
 - **No context injection.** Nothing is ever quietly pushed into the model's context; either you quote it, or the model asks for it explicitly (the latter is not implemented yet).
 - **No hidden state.** Pinning is an explicit action, and so is deleting.
+- **Map positions are never persisted.** They are just "how I want it right now"; a reload returns to the deterministic grid, and 「整理」 does the same.
+- **The map draws no weak links.** Two nodes without a shared summary or tag never get a line.
 
 ## Known limitations
 
@@ -218,10 +260,12 @@ Both export and import use the download-plus-clipboard channel: if the browser r
 - **The 「全部」 view sorts and filters across every conversation**; with many entries, folding groups or filtering by tag beats scrolling to the bottom.
 - **The import report cannot tell "never imported" from "imported, then deleted"**: this plugin keeps no tombstones, so the report only says "not on this machine / source conversation is missing". That is a deliberate trade — a separate storage key for one edge case may never be used by a future version, and deletions would get harder to handle.
 - **An imported passage may not jump back to its source**: if it came from another machine, or that conversation was deleted, the card is marked 「原会话不在本机」 — the content is intact, copy and delete still work, only the jump is unavailable. Copying the matching .dsh/sessions back restores it.
+- **The fragment map needs the host's `conversation.view` slot.** On older hosts the tab does not appear and nothing else is affected; its jumps rely on `uiWorkspace.openSession`, which reports when missing instead of pretending.
+- **If data changes elsewhere during a drag** (a pin deleted in another window), the directly written line references can go stale; release and drag again.
 
 ## Compatibility
 
-Verified on: **DSH `0.2.1-rc.5` · Node `24.14.1` · pnpm `12.6.0`** (1.0.3 and earlier were verified on `0.2.0-rc.2`).
+Verified on: **DSH `0.2.2-rc.5` · Node `24.14.1` · pnpm `12.6.0`** (1.0.3 and earlier were verified on `0.2.0-rc.2`).
 
 **Since DSH `0.2.2`** the host ships its own selection toolbar, 「引用文本」. This plugin is adapted: by default it yields the band above the selection and places itself below it, and the settings can make either one the only one. The host surface is recognised through its public `data-text-interaction-surface` attribute rather than an internal class name — if the host changes that, this plugin simply behaves as if there were no host toolbar and falls back to its old placement.
 
@@ -243,6 +287,8 @@ dsh-pins/
 ├── icon.svg             icon (≤ 256 KiB)
 └── docs/                install troubleshooting (Chinese)
 ```
+
+- `test/` and `tools/` live in the repository only: the `files` whitelist in `package.json` keeps them out of the npm package, so installing users never receive them.
 
 For local development, `dsh plugin --profile web add <absolute path>` installs it as a link dependency; edit `client.js` and refresh the page. The `plugin_manager` tool and the Web Plugins page manage the same profile state.
 

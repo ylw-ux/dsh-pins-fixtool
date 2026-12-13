@@ -5454,7 +5454,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      * `test/version-sync.js` asserts it equals `package.json`, because this constant cannot be
      * read from the package at runtime (the browser half has no `require` for it).
      */
-    const PLUGIN_VERSION = '1.2.0';
+    const PLUGIN_VERSION = '1.3.0';
     /** Schema identity: a file without it is not ours, whatever else it contains. */
     const BACKUP_FORMAT = 'dsh-pins-backup';
     /** Bumped only when the meaning of an existing field changes. */
