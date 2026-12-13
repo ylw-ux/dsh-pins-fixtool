@@ -12,8 +12,8 @@
  * 不检查以 --dsh-pins- 开头的变量：那是插件自己声明并使用的，不是宿主令牌。
  *
  * 用法：
- *   node "D:\Users\lenovo\Desktop\dsh插件\设计文档\check-tokens.js"
- *   node ...\check-tokens.js --host "C:\...\node_modules\@deepseek-ai"
+ *   node tools/check-tokens.js
+ *   node tools/check-tokens.js --host "C:\path\to\node_modules\@deepseek-ai"
  *
  * 退出码：0 = 全部存在，1 = 有令牌在宿主里找不到，2 = 参数或文件错误。
  */

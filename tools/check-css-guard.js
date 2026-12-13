@@ -6,8 +6,8 @@
  * 整个模块变成非法 JS → 白屏，而且报错位置常常离真正的编辑处很远，极难定位。
  *
  * 用法：
- *   node "D:\Users\lenovo\Desktop\dsh插件\设计文档\check-css-guard.js"
- *   node ...\check-css-guard.js <别的 client.js 路径>
+ *   node tools/check-css-guard.js
+ *   node tools/check-css-guard.js <别的 client.js 路径>
  *
  * 退出码：0 = 通过，1 = 发现反引号，2 = 找不到模板边界。
  */
