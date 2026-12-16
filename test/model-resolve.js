@@ -51,6 +51,7 @@ const api = sandbox(
     'selectedModel',
     'modelKeyFor',
     'legacyApiKey',
+    'apiKeyFor',
     'summaryModelId',
     'modelReady',
     'firstConfiguredModelId',

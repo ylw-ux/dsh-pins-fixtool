@@ -3478,6 +3478,50 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
 
 /* Prompt editor on the settings page. */
 .dsh-pins-settings .api-input{flex:1;min-width:0;padding:4px 6px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:var(--dsw-font-xxs-strong-12)}
+/* 模型列表：每个模型一张小卡（状态点 / 名称 / 徽标 / 地址 / 操作），点进卡片才进入编辑页。 */
+.dsh-pins-settings .model-toolbar{display:flex;align-items:center;gap:8px;margin:8px 0 2px;flex-wrap:wrap}
+.dsh-pins-settings .model-toolbar .hint{flex:1;min-width:0;margin:0}
+.dsh-pins-settings .model-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.dsh-pins-settings .model-card{display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:pointer;
+  border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);
+  background:var(--dsw-alias-bg-layer-1);transition:border-color 140ms ease,background 140ms ease}
+.dsh-pins-settings .model-card:hover{border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-pins-settings .model-card.is-active{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 7%,var(--dsw-alias-bg-layer-1))}
+.dsh-pins-settings .model-card:focus-visible{outline:none;
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--dsw-alias-state-business-primary) 40%,transparent)}
+.dsh-pins-settings .model-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--dsw-alias-border-l2)}
+.dsh-pins-settings .model-dot[data-ready]{background:var(--dsw-alias-state-business-primary)}
+.dsh-pins-settings .model-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.dsh-pins-settings .model-title-row{display:flex;align-items:center;gap:6px;min-width:0}
+.dsh-pins-settings .model-name{font:var(--dsw-font-xs-strong-13);color:var(--dsw-alias-label-primary);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsh-pins-settings .model-badge{flex:none;padding:0 6px;border-radius:999px;line-height:16px;
+  border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-tertiary);
+  font-size:var(--dsw-font-xxxs-11-font-size,11px);font-weight:400}
+.dsh-pins-settings .model-badge.is-on{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,transparent);
+  background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 10%,transparent);
+  color:var(--dsw-alias-state-business-primary)}
+.dsh-pins-settings .model-badge.is-warn{border-color:var(--dsw-alias-state-warn-primary);color:var(--dsw-alias-state-warn-primary)}
+.dsh-pins-settings .model-url{font-size:var(--dsw-font-xxs-12-font-size,12px);color:var(--dsw-alias-state-business-primary);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsh-pins-settings .model-meta{font-size:var(--dsw-font-xxs-12-font-size,12px);color:var(--dsw-alias-label-tertiary);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsh-pins-settings .model-actions{flex:none;display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.dsh-pins-settings .model-empty{display:flex;flex-direction:column;gap:6px;align-items:flex-start;margin-top:8px;
+  padding:14px;border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);
+  color:var(--dsw-alias-label-tertiary);font-size:var(--dsw-font-xxs-12-font-size,12px)}
+.dsh-pins-settings .model-empty b{color:var(--dsw-alias-label-primary);font:var(--dsw-font-xs-strong-13)}
+.dsh-pins-settings .model-editor-top{margin:6px 0 2px}
+.dsh-pins-settings .model-status{display:flex;align-items:center;gap:8px;margin:8px 0 2px;flex-wrap:wrap}
+.dsh-pins-settings .model-danger{display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:10px;
+  border-top:1px solid var(--dsw-alias-border-l1);flex-wrap:wrap}
+.dsh-pins-settings .model-danger .hint{margin:0}
+.dsh-pins-settings .mini.is-accent{border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 40%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 8%,transparent);color:var(--dsw-alias-label-primary)}
+.dsh-pins-settings .mini.is-accent:hover{background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 14%,transparent)}
+.dsh-pins-settings .mini.is-danger{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 40%,var(--dsw-alias-border-l2));
+  color:var(--dsw-alias-state-error-primary)}
 .dsh-pins-settings .prompt-editor{width:100%;padding:8px;resize:vertical;
   border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);
   background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);
@@ -6132,6 +6176,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         syncPreferencesFromStorage();
         markerState.located.clear();
         scheduleMarkers(false);
+        notifyModelsChanged();
       };
 
       try {
@@ -6546,18 +6591,44 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       return state.items.find((model) => model.id === state.selectedId) ?? state.items[0] ?? null;
     }
 
+    /** Announce that the model list or a key changed, so every open surface re-reads it. */
+    function notifyModelsChanged() {
+      try {
+        PINS_EVENTS.dispatchEvent(new Event('models-changed'));
+      } catch (error) {
+        console.warn('[dsh-pins] 广播模型变更失败', error);
+      }
+    }
+
+    /** One write path for the models key: persist, then tell the open surfaces. */
+    function writeModelsFile(state) {
+      const ok = writeJson(MODELS_KEY, state);
+      if (ok) notifyModelsChanged();
+      return ok;
+    }
+
     function selectModel(id) {
       const state = readModelsState();
       if (!state.items.some((model) => model.id === id)) return false;
-      return writeJson(MODELS_KEY, { ...state, selectedId: id });
+      return writeModelsFile({ ...state, selectedId: id });
     }
 
     /** Add an empty model and make it current; the user fills it in the settings page. */
     function addModel() {
       const state = readModelsState();
       const model = normalizeModelProfile({ id: newId(), name: `新模型 ${state.items.length + 1}`, maxTokens: 8192 });
-      const saved = writeJson(MODELS_KEY, { version: 1, selectedId: model.id, items: [...state.items, model] });
+      const saved = writeModelsFile({ version: 1, selectedId: model.id, items: [...state.items, model] });
       return saved ? model : null;
+    }
+
+    /** Copy a model profile under a new id; the key is deliberately not copied. */
+    function duplicateModel(id) {
+      const state = readModelsState();
+      const source = state.items.find((model) => model.id === id) ?? null;
+      if (!source) return null;
+      const copy = normalizeModelProfile({ ...source, id: newId(), name: `${source.name} 副本`.slice(0, 120), remember: false });
+      if (!copy) return null;
+      return writeModelsFile({ ...state, items: [...state.items, copy] }) ? copy : null;
     }
 
     /** Models as they go into a backup: no key, and no `remember` claim a new machine cannot honour. */
@@ -6584,7 +6655,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const items = state.items.filter((model) => model.id !== id);
       if (items.length === state.items.length) return false;
       const selectedId = items.some((model) => model.id === state.selectedId) ? state.selectedId : (items[0]?.id ?? '');
-      if (!writeJson(MODELS_KEY, { version: 1, selectedId, items })) return false;
+      if (!writeModelsFile({ version: 1, selectedId, items })) return false;
       // The key is stored under the model id, not inside the profile: deleting the profile would
       // otherwise leave a credential behind that nothing on screen can reach or clear.
       try {
@@ -6632,9 +6703,38 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       return { ...model, rememberKey: model.remember };
     }
 
-    /** Save the selected model's fields (creating the list entry when it came from migration). */
-    function saveApiConfig(patch) {
+    /** The settings-facing shape for one model id, which need not be the selected model. */
+    function apiConfigFor(id) {
+      const model = readModelsState().items.find((item) => item.id === id) ?? null;
+      if (!model) {
+        return { id: '', name: '', endpoint: '', model: '', maxTokens: 8192, effort: '', rememberKey: false, format: 'openai' };
+      }
+      return { ...model, rememberKey: model.remember };
+    }
+
+    /**
+     * Save one model's fields.
+     *
+     * Without `modelId` this behaves as before: the selected model, creating the list entry when
+     * it came from migration. With `modelId` it edits exactly that entry and leaves the default
+     * alone — opening a card to change its key must not silently make it the model generations use.
+     */
+    function saveApiConfig(patch, modelId) {
       const state = readModelsState();
+      const wanted = typeof modelId === 'string' && modelId !== '' ? modelId : '';
+      if (wanted !== '') {
+        const editing = state.items.find((model) => model.id === wanted) ?? null;
+        if (!editing) return false;
+        const next = normalizeModelProfile({
+          ...editing,
+          ...(backupObject(patch) ? patch : {}),
+          id: editing.id,
+          remember: patch?.rememberKey === true,
+        });
+        if (!next) return false;
+        const items = state.items.map((model) => (model.id === editing.id ? next : model));
+        return writeModelsFile({ version: 1, selectedId: state.selectedId, items });
+      }
       const current = selectedModel();
       const next = normalizeModelProfile({
         ...(current ?? { id: newId(), name: '默认模型' }),
@@ -6645,23 +6745,14 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const items = current
         ? state.items.map((model) => (model.id === current.id ? next : model))
         : [...state.items, next];
-      return writeJson(MODELS_KEY, { version: 1, selectedId: next.id, items });
+      return writeModelsFile({ version: 1, selectedId: next.id, items });
     }
 
-    /** The selected model's key, with the legacy location tried for the migrated entry. */
+    /** The selected model's key; apiKeyFor already handles the legacy location. */
     function selectedApiKey() {
       const model = selectedModel();
       if (!model) return '';
-      const direct = modelKeyFor(model.id);
-      if (direct !== '') return direct;
-      if (model.id === LEGACY_MODEL_ID) {
-        try {
-          return globalThis.localStorage?.getItem(API_SECRET_KEY) || globalThis.sessionStorage?.getItem(API_SECRET_KEY) || '';
-        } catch {
-          return '';
-        }
-      }
-      return '';
+      return apiKeyFor(model.id);
     }
 
     /** The pre-multi-model key location, for the migrated profile only. */
@@ -6673,13 +6764,27 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       }
     }
 
+    /** One model's key: remembered copy first, this tab's copy second, legacy location for the migrated entry. */
+    function apiKeyFor(id) {
+      if (typeof id !== 'string' || id === '') return '';
+      const direct = modelKeyFor(id);
+      if (direct !== '') return direct;
+      if (id === LEGACY_MODEL_ID) return legacyApiKey();
+      return '';
+    }
+
     function readApiKey() {
       return selectedApiKey();
     }
 
-    /** Always kept for this tab; persisted only when the user asked to remember it. */
-    function saveApiKey(value, remember) {
-      const model = selectedModel();
+    /**
+     * Always kept for this tab; persisted only when the user asked to remember it.
+     * With `modelId`, writes that model's key instead of the selected model's.
+     */
+    function saveApiKey(value, remember, modelId) {
+      const state = readModelsState();
+      const wanted = typeof modelId === 'string' && modelId !== '' ? modelId : '';
+      const model = wanted !== '' ? state.items.find((item) => item.id === wanted) ?? null : selectedModel();
       if (!model) return false;
       const key = typeof value === 'string' ? value.trim() : '';
       try {
@@ -6695,6 +6800,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           globalThis.localStorage?.removeItem(API_SECRET_KEY);
           globalThis.sessionStorage?.removeItem(API_SECRET_KEY);
         }
+        notifyModelsChanged();
         return true;
       } catch (error) {
         console.error('[dsh-pins] 保存 API key 失败', error);
@@ -6705,7 +6811,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     /** True when at least one model has endpoint + model + key, regardless of selection. */
     function anyModelConfigured() {
       return readModelsState().items.some((model) => {
-        const key = modelKeyFor(model.id) || (model.id === LEGACY_MODEL_ID ? legacyApiKey() : '');
+        const key = apiKeyFor(model.id);
         return model.endpoint !== '' && model.model !== '' && key !== '';
       });
     }
@@ -6760,7 +6866,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     /** The first usable model id, for actions not tied to the selection. */
     function firstConfiguredModelId() {
       const model = readModelsState().items.find((item) => {
-        const key = modelKeyFor(item.id) || (item.id === LEGACY_MODEL_ID ? legacyApiKey() : '');
+        const key = apiKeyFor(item.id);
         return item.endpoint !== '' && item.model !== '' && key !== '';
       });
       return model?.id ?? '';
@@ -6770,8 +6876,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     function modelReady(id) {
       const model = readModelsState().items.find((item) => item.id === id) ?? null;
       if (!model) return false;
-      const key = modelKeyFor(model.id) || (model.id === LEGACY_MODEL_ID ? legacyApiKey() : '');
-      return model.endpoint !== '' && model.model !== '' && key !== '';
+      return model.endpoint !== '' && model.model !== '' && apiKeyFor(model.id) !== '';
     }
 
     /** True when a request could run with the selected model. */
@@ -7987,7 +8092,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         );
         return null;
       }
-      const modelKey = modelKeyFor(model.id) || (model.id === LEGACY_MODEL_ID ? legacyApiKey() : '');
+      const modelKey = apiKeyFor(model.id);
       if (model.endpoint === '' || model.model === '' || modelKey === '') {
         announce(`模型「${model.name}」还没配全（地址 / 请求模型 / key）`, 'error');
         return null;
@@ -11332,6 +11437,17 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       // One-shot override: the dropdown picks the model for THIS run only. The default model
       // is chosen in settings and persisted; changing it here must not move that default.
       const [runModelId, setRunModelId] = React.useState('');
+      React.useEffect(() => {
+        const onChange = () => {
+          const next = readModelsState();
+          // The one-shot override names a model by id; if that model was deleted, fall back to
+          // the default instead of sending a stale id to the next generation.
+          setRunModelId((current) => (current !== '' && !next.items.some((model) => model.id === current) ? '' : current));
+          setModelTick((value) => value + 1);
+        };
+        PINS_EVENTS.addEventListener('models-changed', onChange);
+        return () => PINS_EVENTS.removeEventListener('models-changed', onChange);
+      }, []);
       const selecting = selectionActive();
       const hiddenSelected = mode === 'session' ? selectedPinEntries().filter((row) => row.sessionId !== sessionId).length : 0;
 
@@ -12154,9 +12270,17 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const [apiDraft, setApiDraft] = React.useState(() => ({ ...readApiConfig(), key: readApiKey() }));
       const [quoteLimitDraft, setQuoteLimitDraft] = React.useState(() => readSummaryQuoteLimit());
       const [deleteArmed, setDeleteArmed] = React.useState(false);
+      /** null = the model list; a model id = its editor page. */
+      const [modelEditId, setModelEditId] = React.useState(null);
+      const [, setModelTick] = React.useState(0);
       /** Root lists the five areas; a page shows one. Never persisted: reopening settings
        *  must start at the list, not wherever the last visit ended. */
       const [settingsView, setSettingsView] = React.useState('root');
+      React.useEffect(() => {
+        const onChange = () => setModelTick((value) => value + 1);
+        PINS_EVENTS.addEventListener('models-changed', onChange);
+        return () => PINS_EVENTS.removeEventListener('models-changed', onChange);
+      }, []);
       const fileRef = React.useRef(null);
       const scopedSession = currentSessionId(context);
 
@@ -12265,6 +12389,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         setApiDraft({ ...readApiConfig(), key: readApiKey() });
         setQuoteLimitDraft(readSummaryQuoteLimit());
         setPromptDraft(readPromptTemplate());
+        setModelEditId(null);
+        setModelTick((value) => value + 1);
       };
 
       const openFullDiff = () => {
@@ -12283,6 +12409,60 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           setReport({ scope: 'backup', ok: false, message: `打开对比失败：${String(error?.message ?? error)}` });
         }
       };
+      const openModelEditor = (id) => {
+        const model = readModelsState().items.find((item) => item.id === id) ?? null;
+        if (!model) return;
+        setApiDraft({ ...apiConfigFor(id), key: apiKeyFor(id) });
+        setDeleteArmed(false);
+        setModelEditId(id);
+      };
+      const openNewModel = () => {
+        const created = addModel();
+        if (!created) {
+          setReport({ scope: 'models', ok: false, message: '新建模型失败：这个浏览器不让写存储' });
+          return;
+        }
+        setModelTick((value) => value + 1);
+        setModelEditId(created.id);
+        setApiDraft({ ...apiConfigFor(created.id), key: '' });
+        setDeleteArmed(false);
+        setReport(null);
+      };
+      const enableModel = (id) => {
+        if (!selectModel(id)) {
+          setReport({ scope: 'models', ok: false, message: '启用失败：这个浏览器不让写存储' });
+          return;
+        }
+        setModelTick((value) => value + 1);
+        setReport({ scope: 'models', ok: true, message: `已启用「${apiConfigFor(id).name}」作为默认模型` });
+      };
+      const copyModel = (id) => {
+        const copy = duplicateModel(id);
+        if (!copy) {
+          setReport({ scope: 'models', ok: false, message: '复制失败：模型不在了，或者存储写不进去' });
+          return;
+        }
+        setModelTick((value) => value + 1);
+        setReport({ scope: 'models', ok: true, message: `已复制为「${copy.name}」——Key 没有复制，需要重新填写` });
+      };
+      const deleteEditingModel = () => {
+        if (modelEditId === null) return;
+        if (!deleteArmed) {
+          setDeleteArmed(true);
+          window.setTimeout(() => setDeleteArmed(false), 3000);
+          return;
+        }
+        setDeleteArmed(false);
+        if (!deleteModel(modelEditId)) {
+          setReport({ scope: 'models', ok: false, message: '删除失败：模型不在列表里，或者存储写不进去' });
+          return;
+        }
+        setModelEditId(null);
+        setModelTick((value) => value + 1);
+        setApiDraft({ ...readApiConfig(), key: readApiKey() });
+        setReport({ scope: 'models', ok: true, message: '已删除这个模型' });
+      };
+
       // Passages filed before the no-overlap rule can still overlap each other. Counted so the
       // user can tidy them up; nothing here ever edits them.
       const overlapCount = React.useMemo(() => {
@@ -12328,10 +12508,13 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                   key: 'models',
                   type: 'button',
                   className: 'settings-entry',
-                  onClick: () => setSettingsView('models'),
+                  onClick: () => {
+                    setModelEditId(null);
+                    setSettingsView('models');
+                  },
                 },
                 h('b', null, '模型管理'),
-                h('span', { className: 'settings-entry-desc' }, '备注、地址、格式、请求模型、Key、思考强度'),
+                h('span', { className: 'settings-entry-desc' }, '模型列表、启用、地址、格式、请求模型、Key'),
               ),
               h(
                 'button',
@@ -12450,193 +12633,271 @@ h(SettingHead, {
         h(
           'div',
           { className: 'settings-page', hidden: settingsView !== 'models' },
-h(SettingHead, {
-          title: '总结 API',
-          id: 'models',
-          hint: '填了地址、模型和 key 就直接调用（OpenAI 兼容的 /chat/completions）；没填则「生成总结」改为复制提示词。key 默认只存在这个标签页，勾选「记住」才会写入本机浏览器（明文，仅建议在自己的电脑上使用）。',
-        }),
-        h(
-          'div',
-          { className: 'row' },
-          h('span', { className: 'k' }, '模型备注'),
-          h(
-            'select',
-            {
-              className: 'api-input',
-              value: readModelsState().selectedId,
-              onChange: (event) => {
-                if (!selectModel(event.target.value)) {
-                  setReport({ scope: 'models', ok: false, message: '切换模型没成功：这个浏览器不让写存储' });
-                }
-                setApiDraft({ ...readApiConfig(), key: readApiKey() });
-              },
-            },
-            readModelsState().items.length > 0
-              ? readModelsState().items.map((model) => h('option', { key: model.id, value: model.id }, model.name + (modelReady(model.id) ? '' : '（未配置）')))
-              : h('option', { value: '' }, '还没有模型（点「新建模型」开始）'),
-          ),
-          h('input', {
-            className: 'api-input',
-            value: apiDraft.name ?? '',
-            placeholder: '这条模型的备注名（下拉里看到的就是它）',
-            onChange: (event) => setApiDraft({ ...apiDraft, name: event.target.value }),
-          }),
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'mini',
-              onClick: () => {
-                if (!addModel()) {
-                  setReport({ scope: 'models', ok: false, message: '新建模型失败：这个浏览器不让写存储' });
-                  return;
-                }
-                setApiDraft({ ...readApiConfig(), key: '' });
-              },
-            },
-            '新建模型',
-          ),
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'mini',
-              title: '删除当前模型（再点一次确认）',
-              onClick: () => {
-                if (!deleteArmed) {
-                  setDeleteArmed(true);
-                  window.setTimeout(() => setDeleteArmed(false), 3000);
-                  return;
-                }
-                setDeleteArmed(false);
-                if (!deleteModel(readApiConfig().id)) {
-                  setReport({ scope: 'models', ok: false, message: '删除失败：模型不在列表里，或者存储写不进去' });
-                  return;
-                }
-                setApiDraft({ ...readApiConfig(), key: readApiKey() });
-                setReport({ scope: 'models', ok: true, message: '已删除这个模型' });
-              },
-            },
-            deleteArmed ? '再点一次删除' : '删除',
-          ),
-        ),
-        h(
-          'div',
-          { className: 'row' },
-          h('span', { className: 'k' }, '地址'),
-          h('input', { className: 'api-input', value: apiDraft.endpoint, placeholder: 'https://api.example.com/v1/chat/completions', onChange: (event) => setApiDraft({ ...apiDraft, endpoint: event.target.value }) }),
-        ),
-        h(
-          'div',
-          { className: 'row' },
-          h('span', { className: 'k' }, '格式'),
-          h(
-            'select',
-            { className: 'api-input', value: apiDraft.format, onChange: (event) => setApiDraft({ ...apiDraft, format: event.target.value }) },
-            h('option', { value: 'openai' }, 'OpenAI 兼容（/chat/completions）'),
-            h('option', { value: 'anthropic' }, 'Anthropic 兼容（/v1/messages）'),
-          ),
-        ),
-        h(
-          'div',
-          { className: 'row' },
-          h('span', { className: 'k' }, '请求模型'),
-          h('input', { className: 'api-input', value: apiDraft.model, placeholder: '例如 deepseek-chat', onChange: (event) => setApiDraft({ ...apiDraft, model: event.target.value }) }),
-        ),
-        h(
-          'div',
-          { className: 'row' },
-          h('span', { className: 'k' }, 'Key'),
-          h('input', { className: 'api-input', type: 'password', value: apiDraft.key, placeholder: 'sk-…', onChange: (event) => setApiDraft({ ...apiDraft, key: event.target.value }) }),
-          h('span', { className: 'hint' }, String(apiDraft.key ?? '').trim() === '' ? '未填写（导入的备份不含 key，需要重填）' : '已填写'),
-        ),
-        h(
-          'div',
-          { className: 'row' },
-          h('span', { className: 'k' }, '输出上限'),
-          h('input', {
-            className: 'api-input',
-            type: 'number',
-            min: 256,
-            max: 131072,
-            step: 256,
-            value: apiDraft.maxTokens,
-            onChange: (event) => setApiDraft({ ...apiDraft, maxTokens: Number(event.target.value) || 0 }),
-          }),
-          h('span', { className: 'hint' }, '思考型模型要留够额度，否则正文会是空的'),
-        ),
-        h(
-          'div',
-          { className: 'row' },
-          h('span', { className: 'k' }, '思考强度'),
-          h('input', {
-            className: 'api-input',
-            value: apiDraft.effort ?? '',
-            placeholder: '留空 = 不发送；例如 high，或 {"thinking":{"type":"enabled","budget_tokens":2000}}',
-            onChange: (event) => setApiDraft({ ...apiDraft, effort: event.target.value }),
-          }),
-        ),
-        h(
-          'div',
-          { className: 'row' },
-          h('span', { className: 'k' }, '引用上限'),
-          h('input', {
-            className: 'api-input',
-            type: 'number',
-            min: 200,
-            max: 131072,
-            step: 500,
-            value: quoteLimitDraft,
-            onChange: (event) => setQuoteLimitDraft(Number(event.target.value) || 0),
-          }),
-          h('span', { className: 'hint' }, '把总结引用进输入框时最多嵌入多少字；超出会在引用里注明「已截断」'),
-        ),
-        h(
-          'label',
-          { className: 'mini' },
-          h('input', {
-            type: 'checkbox',
-            checked: apiDraft.rememberKey,
-            onChange: (event) => setApiDraft({ ...apiDraft, rememberKey: event.target.checked }),
-          }),
-          ' 记住 key（明文存在本机浏览器）',
-        ),
-        h(
-          'div',
-          { className: 'row' },
-          h(
-            'button',
-            {
-              type: 'button',
-              className: 'mini',
-              onClick: () => {
-                const configOk = saveApiConfig({ endpoint: apiDraft.endpoint, model: apiDraft.model, temperature: apiDraft.temperature, maxTokens: apiDraft.maxTokens, rememberKey: apiDraft.rememberKey, format: apiDraft.format, effort: apiDraft.effort, name: apiDraft.name });
-                const keyOk = saveApiKey(apiDraft.key, apiDraft.rememberKey);
-                // Reflect what storage actually holds: the field must not keep a value that
-                // was just cleared.
-                setApiDraft({ ...readApiConfig(), key: readApiKey() });
-                saveSummaryQuoteLimit(quoteLimitDraft);
-                // Two separate writes. A single "保存失败" when only the key was refused would
-                // hide that the endpoint did land — and the reverse case would be reported as
-                // success while the key is gone.
-                const ok = configOk && keyOk;
-                setReport({
-                  scope: 'models',
-                  ok,
-                  message: !configOk
-                    ? '模型设置没保存：存储写不进去'
-                    : !keyOk
-                      ? '模型设置已保存，但 key 没写进去：存储可能已满'
-                      : apiConfigured()
-                        ? 'API 设置已保存'
-                        : '已保存，但还没配全（地址 / 请求模型 / key 都要有）',
-                });
-              },
-            },
-            '保存 API 设置',
-          ),
-          h('span', { className: 'hint' }, apiConfigured() ? '已配置：生成时直接调用' : '未配置：生成时复制提示词'),
-        ),
+          (() => {
+            const state = readModelsState();
+            const editing = modelEditId !== null ? state.items.find((model) => model.id === modelEditId) ?? null : null;
+            if (editing) {
+              const selected = state.selectedId === editing.id;
+              const ready = modelReady(editing.id);
+              return h(
+                'div',
+                { className: 'model-page' },
+                h(
+                  'div',
+                  { className: 'model-editor-top' },
+                  h(
+                    'button',
+                    { type: 'button', className: 'mini', onClick: () => { setModelEditId(null); setDeleteArmed(false); } },
+                    '← 返回模型列表',
+                  ),
+                ),
+                h(SettingHead, {
+                  title: `总结 API · ${editing.name || '未命名模型'}`,
+                  id: 'models',
+                  hint: '每个模型单独保存地址、请求模型、Key 与参数；「引用上限」是全局设置，不随模型变化。Key 默认只存在这个标签页，勾选「记住」才会写入本机浏览器（明文，仅建议在自己的电脑上使用）。',
+                }),
+                h(
+                  'div',
+                  { className: 'model-status' },
+                  h('span', { className: ready ? 'model-badge' : 'model-badge is-warn' }, ready ? '已配置' : '未配置：地址 / 请求模型 / Key 要齐全'),
+                  selected
+                    ? h('span', { className: 'model-badge is-on' }, '已启用')
+                    : h('button', { type: 'button', className: 'mini is-accent', onClick: () => enableModel(editing.id) }, '启用这个模型'),
+                ),
+                h(
+                  'div',
+                  { className: 'row' },
+                  h('span', { className: 'k' }, '模型备注'),
+                  h('input', {
+                    className: 'api-input',
+                    value: apiDraft.name ?? '',
+                    placeholder: '这条模型的备注名（列表里看到的就是它）',
+                    onChange: (event) => setApiDraft({ ...apiDraft, name: event.target.value }),
+                  }),
+                ),
+                h(
+                  'div',
+                  { className: 'row' },
+                  h('span', { className: 'k' }, '地址'),
+                  h('input', { className: 'api-input', value: apiDraft.endpoint, placeholder: 'https://api.example.com/v1/chat/completions', onChange: (event) => setApiDraft({ ...apiDraft, endpoint: event.target.value }) }),
+                ),
+                h(
+                  'div',
+                  { className: 'row' },
+                  h('span', { className: 'k' }, '格式'),
+                  h(
+                    'select',
+                    { className: 'api-input', value: apiDraft.format, onChange: (event) => setApiDraft({ ...apiDraft, format: event.target.value }) },
+                    h('option', { value: 'openai' }, 'OpenAI 兼容（/chat/completions）'),
+                    h('option', { value: 'anthropic' }, 'Anthropic 兼容（/v1/messages）'),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'row' },
+                  h('span', { className: 'k' }, '请求模型'),
+                  h('input', { className: 'api-input', value: apiDraft.model, placeholder: '例如 deepseek-chat', onChange: (event) => setApiDraft({ ...apiDraft, model: event.target.value }) }),
+                ),
+                h(
+                  'div',
+                  { className: 'row' },
+                  h('span', { className: 'k' }, 'Key'),
+                  h('input', { className: 'api-input', type: 'password', value: apiDraft.key, placeholder: 'sk-…', onChange: (event) => setApiDraft({ ...apiDraft, key: event.target.value }) }),
+                  h('span', { className: 'hint' }, String(apiDraft.key ?? '').trim() === '' ? '未填写（导入的备份不含 key，需要重填）' : '已填写'),
+                ),
+                h(
+                  'div',
+                  { className: 'row' },
+                  h('span', { className: 'k' }, '输出上限'),
+                  h('input', {
+                    className: 'api-input',
+                    type: 'number',
+                    min: 256,
+                    max: 131072,
+                    step: 256,
+                    value: apiDraft.maxTokens,
+                    onChange: (event) => setApiDraft({ ...apiDraft, maxTokens: Number(event.target.value) || 0 }),
+                  }),
+                  h('span', { className: 'hint' }, '思考型模型要留够额度，否则正文会是空的'),
+                ),
+                h(
+                  'div',
+                  { className: 'row' },
+                  h('span', { className: 'k' }, '思考强度'),
+                  h('input', {
+                    className: 'api-input',
+                    value: apiDraft.effort ?? '',
+                    placeholder: '留空 = 不发送；例如 high，或 {"thinking":{"type":"enabled","budget_tokens":2000}}',
+                    onChange: (event) => setApiDraft({ ...apiDraft, effort: event.target.value }),
+                  }),
+                ),
+                h(
+                  'div',
+                  { className: 'row' },
+                  h('span', { className: 'k' }, '引用上限'),
+                  h('input', {
+                    className: 'api-input',
+                    type: 'number',
+                    min: 200,
+                    max: 131072,
+                    step: 500,
+                    value: quoteLimitDraft,
+                    onChange: (event) => setQuoteLimitDraft(Number(event.target.value) || 0),
+                  }),
+                  h('span', { className: 'hint' }, '全局设置：把总结引用进输入框时最多嵌入多少字；超出会在引用里注明「已截断」'),
+                ),
+                h(
+                  'label',
+                  { className: 'mini' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: apiDraft.rememberKey,
+                    onChange: (event) => setApiDraft({ ...apiDraft, rememberKey: event.target.checked }),
+                  }),
+                  ' 记住 key（明文存在本机浏览器）',
+                ),
+                h(
+                  'div',
+                  { className: 'row' },
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'mini',
+                      onClick: () => {
+                        const configOk = saveApiConfig({ endpoint: apiDraft.endpoint, model: apiDraft.model, temperature: apiDraft.temperature, maxTokens: apiDraft.maxTokens, rememberKey: apiDraft.rememberKey, format: apiDraft.format, effort: apiDraft.effort, name: apiDraft.name }, editing.id);
+                        const keyOk = saveApiKey(apiDraft.key, apiDraft.rememberKey, editing.id);
+                        setApiDraft({ ...apiConfigFor(editing.id), key: apiKeyFor(editing.id) });
+                        saveSummaryQuoteLimit(quoteLimitDraft);
+                        setModelTick((value) => value + 1);
+                        const ok = configOk && keyOk;
+                        setReport({
+                          scope: 'models',
+                          ok,
+                          message: !configOk
+                            ? '模型设置没保存：存储写不进去'
+                            : !keyOk
+                              ? '模型设置已保存，但 key 没写进去：存储可能已满'
+                              : modelReady(editing.id)
+                                ? 'API 设置已保存'
+                                : '已保存，但还没配全（地址 / 请求模型 / key 都要有）',
+                        });
+                      },
+                    },
+                    '保存 API 设置',
+                  ),
+                  h('span', { className: 'hint' }, ready ? '已配置：生成时直接调用' : '未配置：生成时会把提示词复制出来'),
+                ),
+                h(
+                  'div',
+                  { className: 'model-danger' },
+                  h('button', { type: 'button', className: 'mini is-danger', onClick: deleteEditingModel }, deleteArmed ? '再点一次删除' : '删除这个模型'),
+                  h('span', { className: 'hint' }, '删除会连同它的 Key 一起移除；如果它是默认模型，生成会改用剩下的第一个'),
+                ),
+              );
+            }
+            return h(
+              'div',
+              { className: 'model-page' },
+              h(SettingHead, {
+                title: '总结 API',
+                id: 'models',
+                hint: '填了地址、模型和 key 就直接调用（OpenAI 兼容的 /chat/completions，或 Anthropic 兼容的 /v1/messages）；没填则「生成总结」改为复制提示词。Key 默认只存在这个标签页，勾选「记住」才会写入本机浏览器（明文，仅建议在自己的电脑上使用）。',
+              }),
+              h(
+                'div',
+                { className: 'model-toolbar' },
+                h('span', { className: 'hint' }, state.items.length === 0 ? '还没有模型。新建一个，填上地址、请求模型和 Key。' : '点一张卡片打开它的设置；「启用」决定生成总结时默认用哪个模型。'),
+                h('button', { type: 'button', className: 'mini is-accent', onClick: openNewModel }, '＋ 新建模型'),
+              ),
+              state.items.length === 0
+                ? h('div', { className: 'model-empty' }, h('b', null, '还没有模型'), '点「新建模型」开始；不配置也能用「复制提示词」模式。')
+                : h(
+                    'div',
+                    { className: 'model-list' },
+                    state.items.map((model) => {
+                      const selected = model.id === state.selectedId;
+                      const configured = modelReady(model.id);
+                      return h(
+                        'div',
+                        {
+                          key: model.id,
+                          className: `model-card${selected ? ' is-active' : ''}`,
+                          role: 'button',
+                          tabIndex: 0,
+                          'aria-label': `编辑模型 ${model.name}`,
+                          onClick: () => openModelEditor(model.id),
+                          onKeyDown: (event) => {
+                            if (event.key !== 'Enter' && event.key !== ' ') return;
+                            event.preventDefault();
+                            openModelEditor(model.id);
+                          },
+                        },
+                        h('span', { className: 'model-dot', 'data-ready': configured ? '' : undefined, 'aria-hidden': 'true' }),
+                        h(
+                          'div',
+                          { className: 'model-main' },
+                          h(
+                            'div',
+                            { className: 'model-title-row' },
+                            h('b', { className: 'model-name' }, model.name || '未命名模型'),
+                            selected ? h('span', { className: 'model-badge is-on' }, '已启用') : null,
+                            configured ? null : h('span', { className: 'model-badge is-warn' }, '未配置'),
+                            model.format === 'anthropic' ? h('span', { className: 'model-badge' }, 'Anthropic') : null,
+                          ),
+                          h('span', { className: 'model-url' }, model.endpoint || '（未填写地址）'),
+                          h('span', { className: 'model-meta' }, `${model.model || '（未填写请求模型）'} · ${apiKeyFor(model.id) ? 'Key 已填写' : 'Key 未填写'}`),
+                        ),
+                        h(
+                          'div',
+                          { className: 'model-actions' },
+                          selected
+                            ? null
+                            : h(
+                                'button',
+                                {
+                                  type: 'button',
+                                  className: 'mini is-accent',
+                                  title: '生成总结时默认使用这个模型',
+                                  onClick: (event) => {
+                                    event.stopPropagation();
+                                    enableModel(model.id);
+                                  },
+                                },
+                                '启用',
+                              ),
+                          h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: 'mini',
+                              title: '编辑这个模型',
+                              onClick: (event) => {
+                                event.stopPropagation();
+                                openModelEditor(model.id);
+                              },
+                            },
+                            '编辑',
+                          ),
+                          h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: 'mini',
+                              title: '复制成一个新模型（不复制 Key）',
+                              onClick: (event) => {
+                                event.stopPropagation();
+                                copyModel(model.id);
+                              },
+                            },
+                            '复制',
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+            );
+          })(),
         ),
         h(
           'div',

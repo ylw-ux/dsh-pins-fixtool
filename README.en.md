@@ -157,6 +157,8 @@ Either way the passage really reaches the model, and never expires afterwards.
 
 **Backup & restore**: the last section on the settings page; details are in section 8 below.
 
+**Models**: shown as a list of cards — name, endpoint, request model and whether a key is filled; the default model is marked 「已启用」. Clicking a card opens its editor (endpoint / format / request model / key / max tokens / effort / the global quote limit); 「启用」 switches the default model used for summaries; 「复制」 duplicates a model without its key. Editing a non-default model never changes the default.
+
 **Storage used** (read-only):
 
 | Figure | What it is |

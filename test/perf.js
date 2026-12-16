@@ -99,6 +99,14 @@ check(
   '邻居的连线也在同一帧被直写',
   src.includes('const affectedLines =') && /for \(const line of state\.affectedLines\)/.test(src),
 );
+
+// 9) 模型管理：列表 + 详情，按 id 编辑不改变默认模型
+check('模型保存支持按 id 编辑且不改变默认', /function saveApiConfig\(patch, modelId\)/.test(src) && /function saveApiKey\(value, remember, modelId\)/.test(src) && /selectedId: state\.selectedId/.test(src));
+check('模型管理是卡片列表 + 进入编辑页', src.includes("className: 'model-list'") && src.includes("className: 'model-editor-top'") && /model-card\$\{selected \? ' is-active' : ''\}/.test(src));
+check('模型卡片有启用 / 复制 / 未配置提示', src.includes("'＋ 新建模型'") && src.includes("'启用这个模型'") && src.includes('不复制 Key'));
+check('模型变更广播到面板与设置', /PINS_EVENTS\.dispatchEvent\(new Event\('models-changed'\)\)/.test(src) && (src.match(/addEventListener\('models-changed'/g) || []).length >= 2);
+check('模型写入统一走 writeModelsFile（只此一处 writeJson）', (src.match(/writeJson\(MODELS_KEY/g) || []).length === 1 && /function writeModelsFile\(state\)/.test(src));
+check('所有 key 查询走 apiKeyFor', !/modelKeyFor\(model\.id\) \|\| \(model\.id === LEGACY_MODEL_ID/.test(src));
 for (const [name, ok, detail] of results) console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : '\n      ' + detail}`);
 const failed = results.filter(([, ok]) => !ok).length;
 console.log(failed === 0 ? '\n全部通过' : `\n${failed} 项失败`);
