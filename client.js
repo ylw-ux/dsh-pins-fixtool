@@ -3592,6 +3592,7 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
   border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);
   background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);
   box-shadow:var(--dsw-elevation-prominent);animation:dsh-pins-batch-in 160ms cubic-bezier(.2,.8,.2,1)}
+.batch-dialog:focus{outline:none}
 @keyframes dsh-pins-batch-fade{from{opacity:0}to{opacity:1}}
 @keyframes dsh-pins-batch-in{from{opacity:0;transform:translateY(6px) scale(.985)}to{opacity:1;transform:none}}
 .batch-head{display:flex;align-items:center;gap:8px;min-width:0}
@@ -10671,6 +10672,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const [busy, setBusy] = React.useState(false);
       const [error, setError] = React.useState('');
       const inputRef = React.useRef(null);
+      const dialogRef = React.useRef(null);
       const runningRef = React.useRef(false);
 
       React.useEffect(
@@ -10689,6 +10691,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         if (!current) return undefined;
         const onKey = (event) => {
           if (event.key !== 'Escape') return;
+          // Esc while an IME is composing cancels the composition, not the dialog.
+          if (event.isComposing === true) return;
           event.stopPropagation();
           if (!runningRef.current) closeBatchDialog();
         };
@@ -10697,7 +10701,16 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       }, [current]);
 
       React.useEffect(() => {
-        if (current?.kind === 'tag') inputRef.current?.focus();
+        if (!current) return undefined;
+        const previous = document.activeElement;
+        // The tag dialog starts in its input; the other two start on the dialog itself so
+        // keyboard focus is inside the modal and Tab walks its own buttons only.
+        if (current.kind === 'tag') inputRef.current?.focus();
+        else dialogRef.current?.focus();
+        // Closing hands focus back to whatever opened the dialog (the "加标签" button, …).
+        return () => {
+          if (previous && typeof previous.focus === 'function' && previous.isConnected !== false) previous.focus();
+        };
       }, [current]);
 
       if (!current) return null;
@@ -10733,6 +10746,33 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const close = () => {
         if (runningRef.current) return;
         closeBatchDialog();
+      };
+
+      /** Keep Tab inside the modal: a confirmation must not let focus wander behind it. */
+      const keepFocusInside = (event) => {
+        if (event.key !== 'Tab') return;
+        const root = dialogRef.current;
+        if (!root) return;
+        const focusable = [...root.querySelectorAll('button:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex="-1"])')];
+        if (focusable.length === 0) {
+          event.preventDefault();
+          return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement;
+        if (active === root) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+          return;
+        }
+        if (event.shiftKey && active === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && active === last) {
+          event.preventDefault();
+          first.focus();
+        }
       };
 
       const applyTag = () => {
@@ -10812,11 +10852,14 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         h(
           'div',
           {
+            ref: dialogRef,
             className: 'batch-dialog',
             'data-kind': kind,
             role: 'dialog',
             'aria-modal': 'true',
             'aria-label': meta.title,
+            tabIndex: -1,
+            onKeyDown: keepFocusInside,
           },
           h(
             'div',
@@ -10868,6 +10911,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                   disabled: busy,
                   onChange: (event) => setDraft(event.target.value),
                   onKeyDown: (event) => {
+                    // An IME commit is Enter too; submitting there would cut the composition short.
+                    if (event.nativeEvent?.isComposing === true) return;
                     if (event.key !== 'Enter') return;
                     event.preventDefault();
                     applyTag();
@@ -10886,7 +10931,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                             className: 'batch-chip',
                             disabled: busy,
                             title: `${row.count} 条片段在用；点一下填进输入框`,
-                            'data-on': draft === row.tag ? '' : undefined,
+                            'data-on': tag === row.tag ? '' : undefined,
                             onClick: () => {
                               setDraft(row.tag);
                               inputRef.current?.focus();
