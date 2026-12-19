@@ -6,23 +6,24 @@
 
 A Web UI plugin for [DeepSeek Harness](https://github.com/deepseek-ai). What gets lost while reading a long reply is *where was I, and which sentences actually mattered* — select, pin, come back. That is the whole of it.
 
-## What's new: 1.3.0 (2026-12-13)
+## What's new: 1.4.0 (2026-12-19)
 
-**This release turns what you have read into assets: overlapping selections merge into one passage, and every pin can be laid out as a map of conversations and passages.**
+**Selection is no longer a side job of summaries: the whole pin wall is now a batch workspace.**
 
 | Change | What it does |
 |---|---|
-| **Merged pins** | A new selection that overlaps a filed passage is merged into it (WeChat Reading semantics): the span is the union, tags are unioned, the earliest id and pin time win. Touching ends stay separate; a selection contained in an existing passage only gets a notice |
-| **Fragment map** | A tab next to 「对话」 and 「轨迹」: the global layer shows conversations that have pins, with edges only where one summary cites both sides; clicking a conversation drills into its passages, connected by tags shared inside that conversation |
-| **Map interactions** | Hover tracing (connected nodes and edges stay lit, the rest fades); cards drag freely in all four directions and settle without overlapping; 「整理 / 适应窗口 / 重置」; clicking the centre returns to the conversation, clicking a passage jumps to it (with a waiting state) |
-| **Summary search** | The 「总结」 view finally searches: title, body, source conversation names and excerpts; multiple terms are AND; the count shows hits / total |
-| **Sidebar polish** | The view switch is a segmented control (selected = pale blue + accent bar); 「全部」 is sectioned per conversation with a full-width header that sticks while scrolling, alternating surfaces, and a blue marker for the current conversation |
-| **Fixes** | F-01 – F-30: one text projection, folded content reachable, import report pages, retries keep their model, streaming verdicts, honest clipboard/download results, per-conversation export no longer carries global assets, consistent Markdown rendering and truncation |
-| **One check command** | `npm run check`: 27 steps / 24 probes |
+| **Select all per conversation** | Every conversation header in 「全部」 gets a checkbox: one click selects that conversation's visible pins (and enters selection mode), a second click clears it; partially selected shows 「–」; it works while the group is folded |
+| **Selection in both list views** | 「本对话」 and 「全部」 both offer 「选择」; the selection bar has select-all / clear-all over the current search + tag filter, a selected count, and a `N 条不在当前视图` note; switching between the two list views keeps the ticks (going to summaries clears them) |
+| **Batch tag** | Add one tag to every selected pin: type a new tag or pick an existing one; pins that already have it are skipped and reported; one storage write |
+| **Batch quote** | Inserts every selected pin into the current composer in tick order, each with its own origin line; one confirmation, many quote blocks; falls back to the clipboard with a notice when there is no composer |
+| **Batch unpin** | Removes every selected pin after a confirmation that lists each source and excerpt; the transcript is untouched; one commit |
+| **Confirmation dialogs** | All three batch actions open a confirmation first: which pins, where they come from, excerpts; live add/skip counts for tags, total characters for quotes, an irreversible-action warning for unpin; Esc / backdrop cancel |
+| **Fix along the way** | Quoting a single card from another conversation in 「全部」 used to fail because the target conversation was resolved wrongly; it now lands in the current composer like batch quote, with the origin line naming its own conversation |
+| **One check command** | `npm run check`: 28 steps / 25 probes (new `test/batch.js`, 32 checks) |
 
-**Compatibility**: the data format is unchanged and a 1.2.0 backup imports directly. The map needs the host's `conversation.view` slot; on older hosts the tab simply does not appear, and nothing else is affected.
+**Compatibility**: the data format is unchanged and a 1.3.0 backup imports directly. The map needs the host's `conversation.view` slot; on older hosts the tab simply does not appear, and nothing else is affected.
 
-> Earlier, 1.2.0 made your data portable (JSON backup and restore); 1.1.1 only fixed the version number inside the packaged README.
+> Earlier, 1.3.0 turned what you have read into assets (merged pins, the fragment map, summary search); 1.2.0 made your data portable (JSON backup and restore); 1.1.1 only fixed the version number inside the packaged README.
 ## Install
 
 Requires the Harness Web UI (`dsh web`). One command — it also **selects the bundle into your profile** for you:
@@ -243,6 +244,26 @@ The 「总结」 view generates and reviews summaries; the generation flow is in
 - **Search**: title, body, source conversation names and excerpts all match; multiple terms are AND; the count shows hits / total, and an empty result offers 「清除搜索」
 - **Action row**: fixed in the panel header — 「新建总结」 on the left, the count on the right; it does not scroll away with the list
 - Export currently covers pins only; exporting summaries is not implemented (the summaries view refuses explicitly instead of exporting the wrong thing)
+
+### 12. Multi-select and batch actions
+
+Selection mode is no longer only for summaries: both pin views can enter it.
+
+| Action | Where | What it does |
+|---|---|---|
+| Enter selection | 「选择」 in the tools row of 「本对话」 and 「全部」 | A tick box appears on each card; clicking a card toggles it; Enter / Space also toggle |
+| Select all in one conversation | The checkbox on each conversation header in 「全部」 (use the selection bar's 「全选」 in 「本对话」) | Selects / clears the pins that conversation currently shows; partially selected shows 「–」; clicking it also enters selection mode |
+| Select the current view | 「全选 / 取消全选」 in the selection bar's first row | Selects / clears every visible pin after the current search + tag filter |
+| Selected count | First row of the selection bar | `已选 N`; appends `M 条不在当前视图` when search, filters or a conversation switch hide some selected pins |
+| Batch tag | 「加标签」 in the second row | Type a new tag or pick an existing one; the dialog shows live how many gain it and how many skip it; one write on confirm |
+| Batch quote | 「引用」 in the second row | Inserts into the current composer in tick order; each block keeps its own origin line; the dialog shows the count and total characters |
+| Batch unpin | 「取消固定」 in the second row | Removes every selected pin in one commit after confirmation; the transcript is untouched and it cannot be undone |
+| Generate a summary | Third row of the selection bar | Same as before: summarize the current selection; the model picked applies to this run only |
+
+- Every batch action opens a confirmation first, listing each pin's source conversation, turn and excerpt; the selection is frozen while the dialog is up, and the dialog executes exactly the list it shows
+- Switching between 「本对话」 and 「全部」 keeps the selection; going to 「总结」 clears it (there are no cards to tick there)
+- Batch writes are **one commit**: tagging and unpinning each write local storage once, so there is no half-applied state
+- Batch quote and single quote both insert into the **current composer**; pins from other conversations are fine, and the origin line names the conversation they came from
 
 ## What it does not do
 

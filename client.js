@@ -1074,6 +1074,81 @@ window.__ModuleLoader__.load({
           api.lastPersisted = commit();
           return true;
         },
+        /**
+         * Add one tag to several pins in a single commit.
+         *
+         * A batch edit is one user gesture, so it has to be one write: a per-pin
+         * `addTag` loop commits N times, and a quota failure halfway would leave half
+         * the selection tagged with nothing on screen saying which half. Pins that
+         * already carry the tag are left untouched and counted, not treated as errors.
+         *
+         * @param entries - `{ sessionId, pinId }` rows from the batch dialog.
+         * @param tag - the tag name; normalized here so a caller cannot store `#` or blanks.
+         * @returns `{ added, skipped, missing }` counts.
+         */
+        addTagMany(entries, tag) {
+          const name = normalizeTag(tag);
+          const result = { added: 0, skipped: 0, missing: 0 };
+          if (name === '') return result;
+          const touched = new Set();
+          for (const row of entries ?? []) {
+            const pin = api.get(row?.sessionId, row?.pinId);
+            if (!pin) {
+              result.missing += 1;
+              continue;
+            }
+            const current = pin.tags ?? [];
+            if (current.includes(name)) {
+              result.skipped += 1;
+              continue;
+            }
+            pin.tags = [...current, name];
+            touched.add(String(row.sessionId));
+            result.added += 1;
+          }
+          if (result.added > 0) {
+            for (const sessionId of touched) {
+              const entry = sessionOf(sessionId, false);
+              if (entry) entry.updatedAt = Date.now();
+            }
+            api.lastPersisted = commit();
+          }
+          return result;
+        },
+        /**
+         * Remove several pins in a single commit.
+         *
+         * Unpinning never touches the conversation itself, so this is exactly the
+         * per-pin `remove` (including dropping a Session that became empty and its
+         * saved order) done once. It returns how many pins actually disappeared, so
+         * the caller's notice reports the truth even when a pin was already gone.
+         *
+         * @param entries - `{ sessionId, pinId }` rows from the batch dialog.
+         * @returns how many pins were removed.
+         */
+        removeMany(entries) {
+          const bySession = new Map();
+          for (const row of entries ?? []) {
+            if (typeof row?.sessionId !== 'string' || typeof row?.pinId !== 'string') continue;
+            if (!bySession.has(row.sessionId)) bySession.set(row.sessionId, new Set());
+            bySession.get(row.sessionId).add(row.pinId);
+          }
+          let removed = 0;
+          for (const [sessionId, ids] of bySession) {
+            const entry = sessionOf(sessionId, false);
+            if (!entry) continue;
+            const before = entry.pins.length;
+            entry.pins = entry.pins.filter((pin) => !ids.has(pin.id));
+            const gone = before - entry.pins.length;
+            if (gone === 0) continue;
+            if (Array.isArray(entry.order)) entry.order = entry.order.filter((each) => !ids.has(each));
+            entry.updatedAt = Date.now();
+            if (entry.pins.length === 0) delete data.sessions[String(sessionId)];
+            removed += gone;
+          }
+          if (removed > 0) api.lastPersisted = commit();
+          return removed;
+        },
       };
 
       return api;
@@ -3059,6 +3134,14 @@ window.__ModuleLoader__.load({
   color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2)}
 .dsh-pins-root .tool-icon{color:var(--dsw-alias-label-tertiary);
   font-size:var(--dsw-font-xxs-12-font-size,12px);line-height:1}
+.dsh-pins-root .tool.is-danger{color:var(--dsw-alias-state-error-primary);
+  border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 35%,var(--dsw-alias-border-l2))}
+.dsh-pins-root .tool.is-danger:hover{color:var(--dsw-alias-state-error-primary);
+  background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 9%,transparent);
+  border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 55%,var(--dsw-alias-border-l2))}
+.dsh-pins-root .tool:disabled{opacity:.45;cursor:default}
+.dsh-pins-root .tool:disabled:hover{background:transparent;color:var(--dsw-alias-label-secondary);
+  border-color:var(--dsw-alias-border-l2)}
 /* 总结视图只有一条动作行：左侧「新建总结」（淡蓝主按钮），右侧条数。 */
 .dsh-pins-root .tools.summary-tools{display:flex;align-items:center;gap:8px;margin:0 0 6px}
 .dsh-pins-root .tools.summary-tools .count{margin-left:auto}
@@ -3107,6 +3190,19 @@ window.__ModuleLoader__.load({
   background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);
   color:var(--dsw-alias-label-secondary);font-weight:500;font-size:var(--dsw-font-xxxs-11-font-size,11px);
   font-variant-numeric:tabular-nums}
+/* 每个会话标题上的全选复选框：和卡片里的勾选框同款 18px。全选=✓，部分=–。 */
+.dsh-pins-root .group-pick{flex:none;display:inline-flex;align-items:center;justify-content:center;
+  width:18px;height:18px;padding:0;box-sizing:border-box;border-radius:var(--dsw-radius-sm);
+  border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);
+  color:var(--dsw-alias-state-business-primary);font:inherit;
+  font-size:var(--dsw-font-xxs-12-font-size,12px);font-weight:600;line-height:1;cursor:pointer;
+  transition:border-color 140ms ease,background 140ms ease}
+.dsh-pins-root .group-pick:hover{border-color:var(--dsw-alias-state-business-primary)}
+.dsh-pins-root .group-pick:focus-visible{outline:none;
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--dsw-alias-state-business-primary) 45%,transparent)}
+.dsh-pins-root .group-pick[data-on],.dsh-pins-root .group-pick[data-partial]{
+  background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 20%,transparent);
+  border-color:var(--dsw-alias-state-business-primary)}
 .dsh-pins-root .group-why{flex:none;padding:1px 6px;border-radius:999px;
   background:var(--dsw-alias-interactive-bg-hover-solid);color:var(--dsw-alias-label-tertiary);
   font-size:var(--dsw-font-xxxs-11-font-size,11px);font-weight:400;line-height:16px}
@@ -3372,9 +3468,20 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
 .dsh-pins-root .dsh-pins-card .note{margin-top:6px;padding:6px 8px;line-height:1.6;
   border-left:2px solid var(--dsw-alias-state-warn-primary);
   color:var(--dsw-alias-label-secondary);font-size:var(--dsw-font-xxxs-11-font-size,11px)}
-/* Selection bar: replaces the tools row, so "you are picking" is unmistakable. */
-.dsh-pins-root .selbar{gap:8px}
-.dsh-pins-root .selcount{flex:1;min-width:0;font-size:var(--dsw-font-xxs-strong-12);color:var(--dsw-alias-label-secondary)}
+/* Selection dock: replaces the tools row, so "you are picking" is unmistakable. Three
+   compact rows (count + select all, batch actions, summary) stay readable at sidebar width. */
+.dsh-pins-root .selbar{display:flex;flex-direction:column;gap:6px}
+.dsh-pins-root .selbar-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dsh-pins-root .selbar-top .selcount{flex:1;min-width:0;line-height:1.5;
+  font-size:var(--dsw-font-xxs-strong-12);color:var(--dsw-alias-label-secondary)}
+.dsh-pins-root .selbar-top .tool{flex:none}
+.dsh-pins-root .selbar-summary .model-picker{flex:1;min-width:0;height:26px;padding:0 6px;box-sizing:border-box;
+  border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);
+  background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);
+  font:inherit;font-size:var(--dsw-font-xxs-12-font-size,12px);outline:none}
+.dsh-pins-root .selbar-summary .model-picker:focus-visible{
+  border-color:var(--dsw-alias-state-business-primary);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-business-primary) 14%,transparent)}
 /* 选择片段时，勾选框要够大、选中态要够醒目：18px 的框，选中的卡片整体染淡蓝。
    蓝用 state-business-primary（DeepSeek 蓝），不用 brand-primary——后者在本主题里是
    近黑/近白的强调色，混进底色只会发灰。这两组值在白天与黑夜各有一套，mix 出来自然适配。 */
@@ -3475,6 +3582,98 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
 .summary-paste{min-height:180px;resize:vertical;line-height:1.6}
 .summary-modal.is-paste{height:auto;max-height:min(84vh,860px)}
 .summary-modal.is-paste .summary-paste{flex:1 1 auto}
+
+/* Batch confirmation dialog: lives in shell.overlay, outside .dsh-pins-root. */
+.batch-backdrop{position:fixed;inset:0;z-index:9100;display:flex;align-items:center;justify-content:center;
+  padding:24px;background:color-mix(in srgb,var(--dsw-alias-label-primary) 28%,transparent);
+  animation:dsh-pins-batch-fade 140ms ease-out}
+.batch-dialog{display:flex;flex-direction:column;gap:10px;width:min(460px,calc(100vw - 40px));
+  max-height:min(84vh,680px);padding:14px 16px;box-sizing:border-box;overflow:hidden;
+  border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md);
+  background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);
+  box-shadow:var(--dsw-elevation-prominent);animation:dsh-pins-batch-in 160ms cubic-bezier(.2,.8,.2,1)}
+@keyframes dsh-pins-batch-fade{from{opacity:0}to{opacity:1}}
+@keyframes dsh-pins-batch-in{from{opacity:0;transform:translateY(6px) scale(.985)}to{opacity:1;transform:none}}
+.batch-head{display:flex;align-items:center;gap:8px;min-width:0}
+.batch-glyph{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;
+  border-radius:var(--dsw-radius-sm);font-size:var(--dsw-font-xxs-strong-12);
+  background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 12%,transparent);
+  color:var(--dsw-alias-state-business-primary)}
+.batch-dialog[data-kind="unpin"] .batch-glyph{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 12%,transparent);
+  color:var(--dsw-alias-state-error-primary)}
+.batch-title{flex:1;min-width:0;font-size:var(--dsw-font-xs-strong-13);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.batch-close{flex:none;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;
+  padding:0;border:none;border-radius:var(--dsw-radius-sm);background:transparent;
+  color:var(--dsw-alias-label-tertiary);font:inherit;font-size:var(--dsw-font-xxxs-11-font-size,11px);
+  line-height:1;cursor:pointer}
+.batch-close:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.batch-close:disabled{opacity:.4;cursor:default;background:transparent}
+.batch-sub{font-size:var(--dsw-font-xxs-12-font-size,12px);color:var(--dsw-alias-label-tertiary);line-height:1.6}
+.batch-list{display:flex;flex-direction:column;min-height:0;max-height:min(36vh,260px);overflow:auto;
+  padding:2px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);
+  background:var(--dsw-alias-bg-layer-1)}
+.batch-item{display:flex;flex-direction:column;gap:2px;padding:6px 8px;border-radius:var(--dsw-radius-xs)}
+.batch-item+.batch-item{border-top:1px solid var(--dsw-alias-border-l1)}
+.batch-item-where{display:flex;align-items:center;gap:6px;min-width:0;font-size:var(--dsw-font-xxxs-11-font-size,11px);
+  color:var(--dsw-alias-label-tertiary);line-height:1.5}
+.batch-item-origin{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.batch-item-flag{flex:none;padding:0 6px;border-radius:999px;line-height:16px;
+  background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 12%,transparent);
+  color:var(--dsw-alias-state-business-primary);font-size:var(--dsw-font-xxxs-11-font-size,11px)}
+.batch-item-text{font-size:var(--dsw-font-xxs-strong-12);color:var(--dsw-alias-label-secondary);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.6}
+.batch-tagbox{display:flex;flex-direction:column;gap:6px}
+.batch-tagbox input{width:100%;box-sizing:border-box;height:30px;padding:0 9px;
+  border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);
+  background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;
+  font-size:var(--dsw-font-xxs-12-font-size,12px);outline:none;
+  transition:border-color 140ms cubic-bezier(0,0,.2,1),box-shadow 140ms cubic-bezier(0,0,.2,1)}
+.batch-tagbox input:focus{border-color:var(--dsw-alias-state-business-primary);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-state-business-primary) 14%,transparent)}
+.batch-tagbox input::placeholder{color:var(--dsw-alias-label-tertiary)}
+.batch-suggest{display:flex;flex-wrap:wrap;gap:5px;max-height:64px;overflow:auto}
+.batch-chip{flex:none;max-width:100%;padding:2px 8px;border:1px solid var(--dsw-alias-border-l2);
+  border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);
+  font:inherit;font-size:var(--dsw-font-xxxs-11-font-size,11px);line-height:18px;cursor:pointer;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.batch-chip:hover{border-color:var(--dsw-alias-state-business-primary);
+  background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 9%,transparent);
+  color:var(--dsw-alias-label-primary)}
+.batch-chip[data-on]{border-color:var(--dsw-alias-state-business-primary);
+  background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 14%,transparent);
+  color:var(--dsw-alias-label-primary)}
+.batch-hint{font-size:var(--dsw-font-xxxs-11-font-size,11px);color:var(--dsw-alias-label-tertiary);line-height:1.6}
+.batch-hint.is-warn{color:var(--dsw-alias-state-warn-primary)}
+.batch-warn{padding:8px 10px;border-left:2px solid var(--dsw-alias-state-error-primary);
+  border-radius:var(--dsw-radius-sm);
+  background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 7%,transparent);
+  color:var(--dsw-alias-label-secondary);font-size:var(--dsw-font-xxs-12-font-size,12px);line-height:1.6}
+.batch-error{padding:7px 9px;border:1px solid var(--dsw-alias-state-error-primary);
+  border-radius:var(--dsw-radius-sm);
+  background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,transparent);
+  color:var(--dsw-alias-state-error-primary);font-size:var(--dsw-font-xxs-12-font-size,12px);line-height:1.6}
+.batch-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:2px}
+.batch-btn{height:28px;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);
+  border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);
+  font:inherit;font-size:var(--dsw-font-xxs-12-font-size,12px);line-height:1;cursor:pointer}
+.batch-btn:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.batch-btn:focus-visible{outline:none;
+  box-shadow:0 0 0 2px var(--dsw-alias-bg-overlay),0 0 0 4px var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary))}
+.batch-btn.is-primary{border-color:transparent;background:var(--dsw-alias-button-primary-fill);
+  color:var(--dsw-alias-label-primary-foreground)}
+.batch-btn.is-primary:hover{background:var(--dsw-alias-button-primary-hover);color:var(--dsw-alias-label-primary-foreground)}
+.batch-btn.is-danger{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 45%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,transparent);
+  color:var(--dsw-alias-state-error-primary)}
+.batch-btn.is-danger:hover{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 15%,transparent);
+  color:var(--dsw-alias-state-error-primary)}
+.batch-btn:disabled{opacity:.45;cursor:default}
+.batch-btn:disabled:hover{background:transparent;color:var(--dsw-alias-label-secondary)}
+.batch-btn.is-primary:disabled:hover{background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground)}
+.batch-btn.is-danger:disabled:hover{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 8%,transparent);
+  color:var(--dsw-alias-state-error-primary)}
+@media (prefers-reduced-motion:reduce){.batch-backdrop,.batch-dialog{animation:none}}
 
 /* Prompt editor on the settings page. */
 .dsh-pins-settings .api-input{flex:1;min-width:0;padding:4px 6px;border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:var(--dsw-font-xxs-strong-12)}
@@ -5498,7 +5697,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      * `test/version-sync.js` asserts it equals `package.json`, because this constant cannot be
      * read from the package at runtime (the browser half has no `require` for it).
      */
-    const PLUGIN_VERSION = '1.3.0';
+    const PLUGIN_VERSION = '1.4.0';
     /** Schema identity: a file without it is not ours, whatever else it contains. */
     const BACKUP_FORMAT = 'dsh-pins-backup';
     /** Bumped only when the meaning of an existing field changes. */
@@ -7387,6 +7586,24 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     }
 
     /**
+     * Several quoted passages as one markdown block, in the order given.
+     *
+     * Each passage keeps its own origin line and a blank line separates passages, so
+     * two quotes never run together into one in the sent message. `buildQuote` already
+     * ends with a newline, so joining with one more newline is the blank line. An empty
+     * passage is skipped rather than emitted as a bare `> ` line.
+     */
+    function buildQuoteBundle(items) {
+      const blocks = [];
+      for (const item of items ?? []) {
+        const text = typeof item?.text === 'string' ? item.text : '';
+        if (text.trim() === '') continue;
+        blocks.push(buildQuote(text, item?.origin || ''));
+      }
+      return blocks.join('\n');
+    }
+
+    /**
      * Ask the panel to put a quote into the composer.
      *
      * The composer's actions are a session-scoped slot prop, and the floating bar lives at
@@ -7405,7 +7622,36 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      * @returns the panel's outcome, or `{ ok: false, reason, message }`.
      */
     async function requestQuote(anchor, text, origin, alsoPin, tag, wake) {
-      const wanted = anchor?.sessionId ?? '';
+      return sendQuoteRequest(
+        { sessionId: anchor?.sessionId ?? '', anchor, text, origin, alsoPin: alsoPin === true, tag },
+        wake,
+      );
+    }
+
+    /**
+     * Put several already-formatted quote blocks into one conversation's composer.
+     *
+     * Used by the batch quote dialog. `sessionId` is the conversation whose composer is
+     * on screen (the panel's own Session), not each passage's origin: the origins travel
+     * inside the text, while the insertion target must be the editor the user sees.
+     */
+    async function requestQuoteMarkdown(markdown, sessionId, wake) {
+      return sendQuoteRequest({ sessionId: typeof sessionId === 'string' ? sessionId : '', markdown }, wake);
+    }
+
+    /**
+     * Shared transport for one quote gesture.
+     *
+     * `payload` is what the panel reads: `{ sessionId, anchor, text, origin, alsoPin, tag }`
+     * or `{ sessionId, markdown }`. `sessionId` names the composer's conversation — the
+     * panel only answers when it is the one on screen, so a quote can never land in a
+     * hidden editor.
+     *
+     * @param wake - opens the panel; returns a reason string, or `''` when it worked.
+     * @returns the panel's outcome, or `{ ok: false, reason, message }`.
+     */
+    async function sendQuoteRequest(payload, wake) {
+      const wanted = typeof payload?.sessionId === 'string' ? payload.sessionId : '';
       // One id for the whole gesture. An attempt can time out *after* a panel has already
       // inserted — the answer only arrives late — so the retry has to be recognisable as the
       // same request, or the passage is pasted twice.
@@ -7413,18 +7659,18 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       // No wake-up on the first attempt: a panel that is already mounted answers in the
       // same tick, and opening a sidebar the user did not ask for would be a visible change
       // for no reason.
-      const first = await attemptQuote(anchor, text, origin, alsoPin, tag, 400, requestId, wanted);
+      const first = await attemptQuote(payload, 400, requestId, wanted);
       // `session-mismatch` means a panel is mounted but sitting on another conversation. It
-      // must not insert there (the editor is not on screen and the pin would be filed under
-      // the wrong conversation), and opening the tab is exactly what lets a kept-mounted
-      // panel follow the Session that is visible — so it is retried like a missing panel.
+      // must not insert there (the editor is not on screen and the quote would land in a
+      // hidden editor), and opening the tab is exactly what lets a kept-mounted panel follow
+      // the Session that is visible — so it is retried like a missing panel.
       if (first.reason !== 'no-panel' && first.reason !== 'session-mismatch') return first;
       const problem = typeof wake === 'function' ? wake() : '没有打开右侧栏的入口';
       if (problem !== '') return { ok: false, reason: 'no-panel', message: problem };
       // React needs a frame or two after `openTab` before the panel's listener exists, so
       // ping until it answers rather than sleeping for a guessed duration.
       await waitForPanel(1500, wanted);
-      return attemptQuote(anchor, text, origin, alsoPin, tag, 1500, requestId, wanted);
+      return attemptQuote(payload, 1500, requestId, wanted);
     }
 
     /**
@@ -7436,7 +7682,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      * a quote that was in fact inserted still reported 「还停在另一个会话上」. The refusal is
      * remembered so the final message can still explain that case.
      */
-    function attemptQuote(anchor, text, origin, alsoPin, tag, timeoutMs, requestId, wanted) {
+    function attemptQuote(payload, timeoutMs, requestId, wanted) {
       return new Promise((resolve) => {
         const token = `q-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
         let settled = false;
@@ -7465,7 +7711,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         PINS_EVENTS.addEventListener('quote-done', onDone);
         PINS_EVENTS.dispatchEvent(
           new CustomEvent('quote-req', {
-            detail: { token, requestId, sessionId: wanted, anchor, text, origin, alsoPin: alsoPin === true, tag },
+            detail: { token, requestId, ...(payload ?? {}), sessionId: wanted },
           }),
         );
       });
@@ -7975,11 +8221,11 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     //#region summary UI (selection, list, modal)
 
     /**
-     * The passage selection used by the summary flow.
+     * The multi-select state shared by the list views, the batch actions and the summary flow.
      *
      * Module-level on purpose: the panel is unmounted whenever the right column closes or a
      * view is swapped, and a selection that dies with the component would break the one rule
-     * this mode has — "it stays selected until you cancel".
+     * selection has — "it stays selected until you cancel".
      */
     const selectionState = { active: false, ids: new Set() };
     const selectionListeners = new Set();
@@ -8008,20 +8254,74 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       for (const listener of selectionListeners) listener();
     }
 
+    /**
+     * Tick or untick many pins in one notification.
+     *
+     * "Select all in this conversation" is one gesture. Calling `toggleSelectedId` in a
+     * loop would notify (and repaint the wall) once per pin, and selecting also enters
+     * selection mode, so a group's checkbox is a one-click way into selecting.
+     *
+     * @param ids - pin ids to tick or untick.
+     * @param on - true selects these pins; false clears just these.
+     */
+    function setSelectedIds(ids, on) {
+      const list = Array.isArray(ids) ? ids : [];
+      const before = selectionState.active;
+      if (on === true) selectionState.active = true;
+      let changed = selectionState.active !== before;
+      for (const id of list) {
+        if (on === true) {
+          if (!selectionState.ids.has(id)) {
+            selectionState.ids.add(id);
+            changed = true;
+          }
+        } else if (selectionState.ids.delete(id)) {
+          changed = true;
+        }
+      }
+      if (changed) for (const listener of selectionListeners) listener();
+    }
+
+    /**
+     * Drop ids that no longer exist after a batch unpin.
+     *
+     * Leaving them in the Set would be invisible (the count reads live pins), but the
+     * next select-all comparison would still see them as selected and a later pin
+     * reusing an id would come back already ticked.
+     */
+    function forgetSelectedIds(ids) {
+      let changed = false;
+      for (const id of ids ?? []) {
+        if (selectionState.ids.delete(id)) changed = true;
+      }
+      if (changed) for (const listener of selectionListeners) listener();
+    }
+
     function subscribeSelection(listener) {
       selectionListeners.add(listener);
       return () => selectionListeners.delete(listener);
     }
 
-    /** The selected ids that still exist, with their Session and record. Deleted pins drop out. */
+    /**
+     * The selected ids that still exist, with their Session and record. Deleted pins drop out.
+     *
+     * Order follows the Set's insertion order — the order the user ticked them, or the
+     * order the view's "select all" visited the cards. Batch quote inserts in that same
+     * order, so what the confirmation listed is what lands in the composer.
+     */
     function selectedPinEntries() {
       const ids = selectionState.ids;
       const found = [];
       if (ids.size === 0) return found;
+      const byId = new Map();
       for (const [sessionId, entry] of store.sessions()) {
         for (const pin of entry?.pins ?? []) {
-          if (ids.has(pin.id)) found.push({ sessionId, entry, pin });
+          if (ids.has(pin.id) && !byId.has(pin.id)) byId.set(pin.id, { sessionId, entry, pin });
         }
+      }
+      for (const id of ids) {
+        const row = byId.get(id);
+        if (row) found.push(row);
       }
       return found;
     }
@@ -8043,6 +8343,32 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     function subscribeSummaryUi(listener) {
       summaryUiListeners.add(listener);
       return () => summaryUiListeners.delete(listener);
+    }
+
+    /**
+     * The batch action dialog's snapshot, or null.
+     *
+     * The panel opens it with a **frozen** list of the selected pins; the dialog executes
+     * exactly that list. The selection lives at module level and can change while the
+     * modal is up (a second panel, a pin removed elsewhere), and a confirmation that
+     * describes something other than what it then does is worse than no confirmation.
+     */
+    const batchDialogState = { current: null };
+    const batchDialogListeners = new Set();
+
+    function openBatchDialog(next) {
+      batchDialogState.current = next ?? null;
+      for (const listener of batchDialogListeners) listener();
+    }
+
+    function closeBatchDialog() {
+      batchDialogState.current = null;
+      for (const listener of batchDialogListeners) listener();
+    }
+
+    function subscribeBatchDialog(listener) {
+      batchDialogListeners.add(listener);
+      return () => batchDialogListeners.delete(listener);
     }
 
     /** Send one prompt per run; a second click while one is running is refused, not queued. */
@@ -10329,6 +10655,297 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 
     //#endregion
 
+    /**
+     * The batch action dialog: add one tag, quote into the composer, or unpin — each over
+     * the frozen list of selected pins, and each confirmed before it writes anything.
+     *
+     * It lives in `shell.overlay` with the summary modal, not inside the panel: the panel
+     * is clipped to the sidebar and scrolls, and a destructive confirmation must not be
+     * something a scroll can hide half of. The dialog never reads the selection again:
+     * it executes the snapshot it was opened with, so the list the user confirms is the
+     * list that is acted on.
+     */
+    function BatchDialog() {
+      const [current, setCurrent] = React.useState(() => batchDialogState.current);
+      const [draft, setDraft] = React.useState('');
+      const [busy, setBusy] = React.useState(false);
+      const [error, setError] = React.useState('');
+      const inputRef = React.useRef(null);
+      const runningRef = React.useRef(false);
+
+      React.useEffect(
+        () =>
+          subscribeBatchDialog(() => {
+            setCurrent(batchDialogState.current);
+            setDraft('');
+            setBusy(false);
+            setError('');
+            runningRef.current = false;
+          }),
+        [],
+      );
+
+      React.useEffect(() => {
+        if (!current) return undefined;
+        const onKey = (event) => {
+          if (event.key !== 'Escape') return;
+          event.stopPropagation();
+          if (!runningRef.current) closeBatchDialog();
+        };
+        window.addEventListener('keydown', onKey, true);
+        return () => window.removeEventListener('keydown', onKey, true);
+      }, [current]);
+
+      React.useEffect(() => {
+        if (current?.kind === 'tag') inputRef.current?.focus();
+      }, [current]);
+
+      if (!current) return null;
+
+      const { kind, entries = [], sessionId, wake } = current;
+      const total = entries.length;
+      const tag = normalizeTag(draft);
+      const already = tag === '' ? 0 : entries.filter((row) => (row.tags ?? []).includes(tag)).length;
+      const adding = total - already;
+      const chars = entries.reduce((sum, row) => sum + String(row.text ?? '').length, 0);
+      const meta = {
+        tag: {
+          glyph: '#',
+          title: `给 ${total} 条片段加标签`,
+          hint: '同一个标签会加到每一条选中的片段上。',
+          confirm: '确认添加',
+        },
+        quote: {
+          glyph: '❞',
+          title: `把 ${total} 条片段引用到输入框`,
+          hint: '按勾选顺序插入当前输入框，每段都带自己的来源行。',
+          confirm: '确认引用',
+        },
+        unpin: {
+          glyph: '✕',
+          title: `取消固定 ${total} 条片段`,
+          hint: '只从固定列表里移除这些片段，原对话内容不受影响。',
+          confirm: '确认取消固定',
+        },
+      }[kind];
+      if (!meta) return null;
+
+      const close = () => {
+        if (runningRef.current) return;
+        closeBatchDialog();
+      };
+
+      const applyTag = () => {
+        if (runningRef.current || tag === '' || adding === 0) return;
+        runningRef.current = true;
+        const result = store.addTagMany(
+          entries.map((row) => ({ sessionId: row.sessionId, pinId: row.pinId })),
+          tag,
+        );
+        runningRef.current = false;
+        closeBatchDialog();
+        const bits = [];
+        if (result.added > 0) bits.push(`已给 ${result.added} 条片段加上 #${tag}`);
+        if (result.skipped > 0) bits.push(`${result.skipped} 条原本已有`);
+        if (result.missing > 0) bits.push(`${result.missing} 条已经不在了`);
+        announce(bits.join('，') || `没有片段加上 #${tag}`);
+      };
+
+      const applyQuote = () => {
+        if (runningRef.current) return;
+        const markdown = buildQuoteBundle(entries.map((row) => ({ text: row.text, origin: row.origin })));
+        if (markdown.trim() === '') {
+          setError('选中的片段没有可引用的文字');
+          return;
+        }
+        runningRef.current = true;
+        setBusy(true);
+        setError('');
+        void requestQuoteMarkdown(markdown, sessionId, wake).then((outcome) => {
+          if (outcome?.ok) {
+            runningRef.current = false;
+            setBusy(false);
+            closeBatchDialog();
+            if (outcome.viaClipboard) announce(`没有可用的输入框，已把 ${total} 条引用复制到剪贴板`);
+            else announce(`已把 ${total} 条引用放进输入框`);
+            return;
+          }
+          runningRef.current = false;
+          setBusy(false);
+          setError(`引用失败：${outcome?.message ?? outcome?.reason ?? '未知原因'}`);
+        });
+      };
+
+      const applyUnpin = () => {
+        if (runningRef.current) return;
+        runningRef.current = true;
+        const removed = store.removeMany(
+          entries.map((row) => ({ sessionId: row.sessionId, pinId: row.pinId })),
+        );
+        forgetSelectedIds(entries.map((row) => row.pinId));
+        runningRef.current = false;
+        closeBatchDialog();
+        announce(removed > 0 ? `已取消固定 ${removed} 条片段` : '这些片段已经不在固定列表里了');
+      };
+
+      const confirm = kind === 'tag' ? applyTag : kind === 'quote' ? applyQuote : applyUnpin;
+
+      // Tags that every selected pin already carries cannot do anything, so they are not
+      // offered; anything else in the vocabulary can be picked with one click instead of
+      // retyped. New names are still typed in the input above.
+      const suggestions =
+        kind === 'tag'
+          ? tagVocabulary()
+              .filter((row) => !entries.every((entry) => (entry.tags ?? []).includes(row.tag)))
+              .sort((left, right) => right.count - left.count || left.tag.localeCompare(right.tag, 'zh-Hans-CN'))
+              .slice(0, 12)
+          : [];
+
+      return h(
+        'div',
+        {
+          className: 'batch-backdrop',
+          onMouseDown: (event) => {
+            if (event.target === event.currentTarget) close();
+          },
+        },
+        h(
+          'div',
+          {
+            className: 'batch-dialog',
+            'data-kind': kind,
+            role: 'dialog',
+            'aria-modal': 'true',
+            'aria-label': meta.title,
+          },
+          h(
+            'div',
+            { className: 'batch-head' },
+            h('span', { className: 'batch-glyph', 'aria-hidden': 'true' }, meta.glyph),
+            h('b', { className: 'batch-title' }, meta.title),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'batch-close',
+                title: busy ? '正在处理，稍等' : '关闭（Esc）',
+                'aria-label': '关闭',
+                disabled: busy,
+                onClick: close,
+              },
+              '✕',
+            ),
+          ),
+          h('div', { className: 'batch-sub' }, meta.hint),
+          h(
+            'div',
+            { className: 'batch-list', role: 'list' },
+            entries.map((row) => {
+              const has = kind === 'tag' && tag !== '' && (row.tags ?? []).includes(tag);
+              return h(
+                'div',
+                { key: `${row.sessionId}:${row.pinId}`, className: 'batch-item', role: 'listitem' },
+                h(
+                  'div',
+                  { className: 'batch-item-where' },
+                  h('span', { className: 'batch-item-origin' }, row.origin || '片段'),
+                  has ? h('span', { className: 'batch-item-flag' }, '已有') : null,
+                ),
+                h('div', { className: 'batch-item-text' }, row.excerpt || '（空）'),
+              );
+            }),
+          ),
+          kind === 'tag'
+            ? h(
+                'div',
+                { className: 'batch-tagbox' },
+                h('input', {
+                  ref: inputRef,
+                  value: draft,
+                  maxLength: 24,
+                  placeholder: '输入标签名，或从下面选一个已有标签',
+                  'aria-label': '标签名',
+                  disabled: busy,
+                  onChange: (event) => setDraft(event.target.value),
+                  onKeyDown: (event) => {
+                    if (event.key !== 'Enter') return;
+                    event.preventDefault();
+                    applyTag();
+                  },
+                }),
+                suggestions.length > 0
+                  ? h(
+                      'div',
+                      { className: 'batch-suggest', role: 'group', 'aria-label': '已有标签' },
+                      suggestions.map((row) =>
+                        h(
+                          'button',
+                          {
+                            key: row.tag,
+                            type: 'button',
+                            className: 'batch-chip',
+                            disabled: busy,
+                            title: `${row.count} 条片段在用；点一下填进输入框`,
+                            'data-on': draft === row.tag ? '' : undefined,
+                            onClick: () => {
+                              setDraft(row.tag);
+                              inputRef.current?.focus();
+                            },
+                          },
+                          `#${row.tag}`,
+                        ),
+                      ),
+                    )
+                  : null,
+              )
+            : null,
+          kind === 'tag'
+            ? h(
+                'div',
+                { className: tag !== '' && adding === 0 ? 'batch-hint is-warn' : 'batch-hint' },
+                tag === ''
+                  ? draft.trim() === ''
+                    ? '输入一个标签名，或从上面选一个已有标签。'
+                    : '标签名去掉 # 和首尾空白后不能为空。'
+                  : already === total
+                    ? `这 ${total} 条片段都已经有 #${tag} 了，不用再加。`
+                    : already > 0
+                      ? `${already} 条已有 #${tag}，会给另外 ${adding} 条加上。`
+                      : `会给全部 ${total} 条片段加上 #${tag}。`,
+              )
+            : null,
+          kind === 'quote'
+            ? h('div', { className: 'batch-hint' }, `共 ${chars} 字。插入后仍可编辑；发送前不会离开输入框。`)
+            : null,
+          kind === 'unpin'
+            ? h(
+                'div',
+                { className: 'batch-warn' },
+                `取消固定后，这 ${total} 条片段及其标签会从固定列表里移除，无法撤销。原对话内容不受影响。`,
+              )
+            : null,
+          error !== '' ? h('div', { className: 'batch-error', role: 'alert' }, error) : null,
+          h(
+            'div',
+            { className: 'batch-actions' },
+            h('button', { type: 'button', className: 'batch-btn', disabled: busy, onClick: close }, '取消'),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: kind === 'unpin' ? 'batch-btn is-danger' : 'batch-btn is-primary',
+                disabled: busy || (kind === 'tag' && (tag === '' || adding === 0)),
+                onClick: confirm,
+              },
+              busy ? '插入中…' : meta.confirm,
+            ),
+          ),
+        ),
+      );
+    }
+
+    //#endregion
+
     function PinCard({ sessionId, pin, current, taggable, onTagChange, onQuote, context, cardState, foreign, missingSession, selecting, selected, onToggleSelect }) {
       const [draft, setDraft] = React.useState('');
       const [active, setActive] = React.useState(-1);
@@ -10455,8 +11072,20 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           }
           return;
         }
+        // Keys pressed on a control inside the card belong to that control: bubbling
+        // them here made Enter on a button jump or toggle the card a second time.
+        if (
+          event.target !== event.currentTarget &&
+          event.target?.closest?.('button, input, textarea, select, a, .tagrow, .tagmgr')
+        ) {
+          return;
+        }
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
+          if (selecting) {
+            onToggleSelect?.(pin.id);
+            return;
+          }
           if (event.target?.closest?.('.txt') || !open) jump();
           else cardState?.toggleManage?.(pin.id);
         }
@@ -11066,8 +11695,12 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               if (detail.tag && record) store.addTag(sessionId, record.id, detail.tag);
               scheduleMarkers(false);
             }
-            const origin = detail.origin || '';
-            const markdown = buildQuote(detail.text ?? '', origin);
+            // A batch request carries the finished markdown (several quote blocks); a
+            // single quote still arrives as text + origin and is wrapped here.
+            const markdown =
+              typeof detail.markdown === 'string'
+                ? detail.markdown
+                : buildQuote(detail.text ?? '', detail.origin || '');
             const outcome = insertIntoComposer(markdown);
             if (outcome.ok) {
               answer({ ok: true });
@@ -11193,7 +11826,12 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           const owner = String(ownerSessionId ?? sessionId ?? '');
           const origin = pinOrigin(target, readSessionTitle(context, owner));
           void requestQuote(
-            { ...target.anchor, sessionId: owner },
+            // The insertion target is the conversation on screen (this panel's Session),
+            // not the passage's owner: a pin from another conversation can be quoted here
+            // too, and its own conversation still travels in the origin line. Addressing
+            // the owner made every quote from a foreign group in 「全部」 fail with a
+            // "still on another conversation" refusal.
+            { ...target.anchor, sessionId: sessionId || owner },
             target.anchor?.rawQuote ?? target.text ?? '',
             origin,
             false,
@@ -11449,7 +12087,60 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         return () => PINS_EVENTS.removeEventListener('models-changed', onChange);
       }, []);
       const selecting = selectionActive();
-      const hiddenSelected = mode === 'session' ? selectedPinEntries().filter((row) => row.sessionId !== sessionId).length : 0;
+      // The rows still behind the selection, in the order they were ticked. The hidden
+      // count is derived after the view is known: it is what keeps a search/tag filter
+      // from quietly widening a batch action beyond what the user can see.
+      const selectedEntries = selectedPinEntries();
+
+      /**
+       * Open the confirmation dialog for one batch action over the current selection.
+       *
+       * The entries are snapshotted here, not read inside the dialog: the modal must list
+       * and execute the same pins even if the selection changes behind it. A batch quote
+       * targets this panel's conversation — the only composer on screen — while every
+       * entry keeps its own origin line in the inserted text.
+       */
+      const openBatch = (kind) => {
+        const rows = selectedPinEntries();
+        if (rows.length === 0) {
+          announce('先勾选片段，再执行批量操作', 'error');
+          return;
+        }
+        const entries = rows.map(({ sessionId: owner, entry, pin }) => {
+          const title = readSessionTitle(context, owner) || entry?.title || '';
+          const text = pin.anchor?.rawQuote || pin.text || '';
+          return {
+            sessionId: owner,
+            pinId: pin.id,
+            origin: pinOrigin(pin, title),
+            excerpt: text.replace(/\s+/g, ' ').trim().slice(0, 120),
+            text,
+            tags: Array.isArray(pin.tags) ? pin.tags.slice() : [],
+          };
+        });
+        // The panel is mounted while its dialog is open; if the right column is closed
+        // from a shortcut mid-confirmation, reopening the tab lets the retry find the
+        // composer. Same wake-up contract as the floating bar's quote action.
+        const wake = () => {
+          let service = null;
+          try {
+            service = context?.get?.('sidebarRight') ?? null;
+          } catch (error) {
+            console.error('[dsh-pins] 取 sidebarRight 失败', error);
+          }
+          if (!service || typeof service.openTab !== 'function') {
+            return '右侧栏服务不可用，请从右栏手动打开「固定片段」';
+          }
+          try {
+            service.openTab(TAB_KIND);
+            return '';
+          } catch (error) {
+            console.error('[dsh-pins] openTab 失败', error);
+            return `打不开右侧栏：${String(error?.message ?? error)}`;
+          }
+        };
+        openBatchDialog({ kind, entries, sessionId, wake });
+      };
 
       const generateSummary = () => {
         const entries = selectedPinEntries();
@@ -11479,9 +12170,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           // clearing them first is how one failed click costs the user the whole selection.
           const task = startSummaryTask(sources, prompt, runModelId || modelsNow.selectedId);
           if (!task) return;
-          // Switching views clears the selection by design (ticks only exist in 「全部」), so the
-          // switch happens only once the task is safely running. The task card lives in that list
-          // with its own cancel button.
+          // The summaries view has no cards to carry ticks, so the switch clears them by
+          // design; it happens only once the task is safely running. The task card lives in
+          // that list with its own cancel button.
           switchMode('summaries');
           openSummaryModal({ kind: 'stream', taskId: task.id });
           return;
@@ -11494,10 +12185,14 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       const switchMode = (next) => {
         setMode(next);
         store.setMode(next);
-        // Selection only exists in 「全部」: every card there belongs to a visible group, so a
-        // tick can never hide behind a view the user just left.
-        if (next !== 'all') setSelectionActive(false);
-        if (next === 'summaries') setCreating(false);
+        // Selection is shared by the two list views (本对话 and 全部), so moving between
+        // them keeps the ticks and the batch actions; switching conversations or filtering
+        // can hide some, which the toolbar states explicitly. The summaries view has no
+        // cards, so going there clears the selection.
+        if (next === 'summaries') {
+          setSelectionActive(false);
+          setCreating(false);
+        }
       };
 
       /**
@@ -11603,6 +12298,29 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         return map;
       }, [mode, sessionGroups, tick]);
 
+      /**
+       * Every pin the current view shows — the scope of its "全选" and of the hidden count.
+       *
+       * In 「全部」 that is every group's surviving pins (search + tag filters already
+       * applied); in 「本对话」 it is the visible list. Folded groups still count: their
+       * selection is shown on the group's own checkbox, so folding is not a way to
+       * accidentally act on pins the header says nothing about.
+       */
+      const visibleViewIds = React.useMemo(() => {
+        if (mode === 'all') {
+          const ids = [];
+          for (const [, group] of sessionGroups) for (const pin of group.pins) ids.push(pin.id);
+          return ids;
+        }
+        if (mode === 'session') return visible.map((pin) => pin.id);
+        return [];
+      }, [mode, sessionGroups, visible]);
+
+      const visibleViewIdSet = React.useMemo(() => new Set(visibleViewIds), [visibleViewIds]);
+      const hiddenSelected = selectedEntries.filter((row) => !visibleViewIdSet.has(row.pin.id)).length;
+      const allVisibleSelected =
+        visibleViewIds.length > 0 && visibleViewIds.every((id) => isSelectedId(id));
+
 
       const fold = (id) =>
         setCollapsed((current) => {
@@ -11691,25 +12409,90 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         selecting
           ? h(
               'div',
-              { className: 'tools selbar' },
-              h('span', { className: 'selcount' }, `已选 ${selectedPinEntries().length}${hiddenSelected > 0 ? `（${hiddenSelected} 条不在当前视图）` : ''}`),
+              { className: 'selbar' },
               h(
-                'select',
-                {
-                  className: 'model-picker',
-                  value: runModelId || modelsNow.selectedId,
-                  title: '这次生成用哪个模型（不改默认）',
-                  onChange: (event) => {
-                    setRunModelId(event.target.value);
-                    setModelTick((value) => value + 1);
+                'div',
+                { className: 'selbar-row selbar-top' },
+                h(
+                  'span',
+                  { className: 'selcount' },
+                  `已选 ${selectedEntries.length}${hiddenSelected > 0 ? `（${hiddenSelected} 条不在当前视图）` : ''}`,
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'tool',
+                    disabled: visibleViewIds.length === 0,
+                    title: allVisibleSelected
+                      ? `取消勾选当前视图的 ${visibleViewIds.length} 条片段`
+                      : `勾选当前视图的 ${visibleViewIds.length} 条片段`,
+                    onClick: () => setSelectedIds(visibleViewIds, !allVisibleSelected),
                   },
-                },
-                modelsNow.items.length > 0
-                  ? modelsNow.items.map((model) => h('option', { key: model.id, value: model.id }, model.name + (modelReady(model.id) ? '' : '（未配置）')))
-                  : h('option', { value: '' }, '未配置模型'),
+                  allVisibleSelected ? '取消全选' : '全选',
+                ),
+                h('button', { type: 'button', className: 'tool', title: '退出选择模式', onClick: () => setSelectionActive(false) }, '取消'),
               ),
-              h('button', { type: 'button', className: 'tool', onClick: generateSummary }, '生成总结'),
-              h('button', { type: 'button', className: 'tool', onClick: () => setSelectionActive(false) }, '取消'),
+              h(
+                'div',
+                { className: 'selbar-row selbar-bulk' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'tool',
+                    disabled: selectedEntries.length === 0,
+                    title: '给选中的片段加同一个标签（会先确认）',
+                    onClick: () => openBatch('tag'),
+                  },
+                  h('span', { className: 'tool-icon' }, '#'),
+                  '加标签',
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'tool',
+                    disabled: selectedEntries.length === 0,
+                    title: '把选中的片段按勾选顺序引用到输入框（会先确认）',
+                    onClick: () => openBatch('quote'),
+                  },
+                  h('span', { className: 'tool-icon' }, '❞'),
+                  '引用',
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'tool is-danger',
+                    disabled: selectedEntries.length === 0,
+                    title: '取消固定选中的片段（会先确认；不会删除原文）',
+                    onClick: () => openBatch('unpin'),
+                  },
+                  h('span', { className: 'tool-icon' }, '✕'),
+                  '取消固定',
+                ),
+              ),
+              h(
+                'div',
+                { className: 'selbar-row selbar-summary' },
+                h(
+                  'select',
+                  {
+                    className: 'model-picker',
+                    value: runModelId || modelsNow.selectedId,
+                    title: '这次生成用哪个模型（不改默认）',
+                    onChange: (event) => {
+                      setRunModelId(event.target.value);
+                      setModelTick((value) => value + 1);
+                    },
+                  },
+                  modelsNow.items.length > 0
+                    ? modelsNow.items.map((model) => h('option', { key: model.id, value: model.id }, model.name + (modelReady(model.id) ? '' : '（未配置）')))
+                    : h('option', { value: '' }, '未配置模型'),
+                ),
+                h('button', { type: 'button', className: 'tool is-accent', onClick: generateSummary }, '生成总结'),
+              ),
             )
           : mode === 'summaries'
             ? h(
@@ -11760,14 +12543,17 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             h('span', { className: 'tool-icon' }, '⇅'),
             SORT_LABELS[sort],
           ),
-          mode === 'all'
-            ? h(
-                'button',
-                { type: 'button', className: 'tool', title: '进入选择模式：勾选片段生成总结', onClick: () => setSelectionActive(true) },
-                h('span', { className: 'tool-icon' }, '⧉'),
-                '选择',
-              )
-            : null,
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'tool',
+              title: '进入选择模式：批量加标签、引用、取消固定，或生成总结',
+              onClick: () => setSelectionActive(true),
+            },
+            h('span', { className: 'tool-icon' }, '⧉'),
+            '选择',
+          ),
           h(
             'button',
             {
@@ -11791,8 +12577,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             '导出',
           ),
           // A name can be saved before any passage uses it — that is what makes "seed the
-          // tags, then file the passages" a workable order. Icon plus a short label: the row
-          // does not wrap, so a fourth long button would squeeze the others.
+          // tags, then file the passages" a workable order.
           h(
             'button',
             {
@@ -11955,8 +12740,11 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 'div',
                 { className: 'scroll', onScroll: () => cardState.scrollQuiet() },
                 namesSection,
-                sessionGroups.map(([id, group], index) =>
-                  h(
+                sessionGroups.map(([id, group], index) => {
+                  const groupIds = group.pins.map((pin) => pin.id);
+                  const groupPicked = groupIds.filter((pinId) => isSelectedId(pinId)).length;
+                  const groupAllPicked = groupIds.length > 0 && groupPicked === groupIds.length;
+                  return h(
                     'div',
                     {
                       key: id,
@@ -12001,6 +12789,32 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                       // A group kept because its name matched says so: the pins below it
                       // are not search hits, they are the conversation's whole wall.
                       group.byName ? h('span', { className: 'group-why' }, '会话名命中') : null,
+                      // One-click select-all for this conversation. It is a checkbox, not a
+                      // fold button, so its click must not reach the header's fold handler,
+                      // and its keyboard activation must not either.
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'group-pick',
+                          role: 'checkbox',
+                          'aria-checked': groupAllPicked ? 'true' : groupPicked > 0 ? 'mixed' : 'false',
+                          'aria-label': `${groupAllPicked ? '取消全选' : '全选'}这个会话的 ${groupIds.length} 条片段`,
+                          title: groupAllPicked
+                            ? `取消勾选这个会话的 ${groupIds.length} 条片段`
+                            : groupPicked > 0
+                              ? `再勾上这个会话其余的 ${groupIds.length - groupPicked} 条片段`
+                              : `勾选这个会话的 ${groupIds.length} 条片段（进入选择模式）`,
+                          'data-on': groupAllPicked ? '' : undefined,
+                          'data-partial': groupPicked > 0 && !groupAllPicked ? '' : undefined,
+                          onClick: (event) => {
+                            event.stopPropagation();
+                            setSelectedIds(groupIds, !groupAllPicked);
+                          },
+                          onKeyDown: (event) => event.stopPropagation(),
+                        },
+                        groupAllPicked ? '✓' : groupPicked > 0 ? '–' : '',
+                      ),
                       h('span', { className: 'group-count' }, `${group.pins.length} 条`),
                     ),
                     group.collapsed
@@ -12016,11 +12830,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                               current: isCurrent && id === sessionId,
                               selecting,
                               selected: isSelectedId(pin.id),
-                              onToggleSelect: (id) => toggleSelectedId(id),
+                              onToggleSelect: (pinId) => toggleSelectedId(pinId),
                               missingSession: presenceById.get(id) === 'missing',
-                              selecting,
-                              selected: isSelectedId(pin.id),
-                              onToggleSelect: (id) => toggleSelectedId(id),
                               // A card in 「全部」 is a full citizen, addressed to its own
                               // conversation: it quotes, and it edits that conversation's tags.
                               // It used to get `taggable: false` plus a no-op tag writer, which
@@ -12038,8 +12849,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                             }),
                           ),
                       ),
-                  ),
-                ),
+                  );
+                }),
               );
       } else if (visible.length === 0) {
         body = h(
@@ -12070,6 +12881,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               sessionId,
               pin,
               current: false,
+              selecting,
+              selected: isSelectedId(pin.id),
+              onToggleSelect: (pinId) => toggleSelectedId(pinId),
               taggable: true,
               cardState,
               onQuote: (target) => quotePin(target, sessionId),
@@ -13354,8 +14168,9 @@ h(SettingHead, {
                   React.Fragment,
                   null,
                   h(Guard, { label: '浮条' }, h(FloatingActions, { context })),
-                  // The modal renders nothing unless it is open, so it adds no always-on layer.
+                  // The modals render nothing unless open, so they add no always-on layer.
                   h(SummaryModal),
+                  h(BatchDialog),
                 ),
               ),
             ),
