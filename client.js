@@ -12352,6 +12352,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
        * accidentally act on pins the header says nothing about.
        */
       const visibleViewIds = React.useMemo(() => {
+        // Only selection needs this list; outside selection mode it would allocate one id
+        // per visible pin on every render for nothing.
+        if (!selecting) return [];
         if (mode === 'all') {
           const ids = [];
           for (const [, group] of sessionGroups) for (const pin of group.pins) ids.push(pin.id);
@@ -12359,7 +12362,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         }
         if (mode === 'session') return visible.map((pin) => pin.id);
         return [];
-      }, [mode, sessionGroups, visible]);
+      }, [selecting, mode, sessionGroups, visible]);
 
       const visibleViewIdSet = React.useMemo(() => new Set(visibleViewIds), [visibleViewIds]);
       const hiddenSelected = selectedEntries.filter((row) => !visibleViewIdSet.has(row.pin.id)).length;
