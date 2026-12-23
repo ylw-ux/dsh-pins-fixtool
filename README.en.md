@@ -2,13 +2,17 @@
 
 [中文](README.md) | **English**
 
-> Pin selected passages from a conversation into a right-sidebar note wall. Click one to jump back to its source, or type `@` in the composer to quote it into your message. Overlapping selections merge into one passage, and every pin can be laid out as a map.
+![dsh-pins fragment map poster](docs/assets/dsh-pins-hero.jpg)
+
+> Pin selected passages from a conversation into a right-sidebar note wall. Click one to jump back to its source, or type `@` in the composer to quote it into your message. Overlapping selections merge into one passage, and every pin can be laid out as a map grouped by project and tag.
 
 A Web UI plugin for [DeepSeek Harness](https://github.com/deepseek-ai). What gets lost while reading a long reply is *where was I, and which sentences actually mattered* — select, pin, come back. That is the whole of it.
 
-## What's new: 1.4.0 (2026-12-19)
+## What's new: 1.4.0 (2026-12-23)
 
-**Selection is no longer a side job of summaries: the whole pin wall is now a batch workspace.**
+**This release covers two main lines: selection becomes a batch workspace across the whole pin wall (select-all and three batch actions), and the fragment map is rebuilt as two block layers — projects globally, tags when drilled in — with edges hidden until hover or pin.**
+
+### Selection and batch actions
 
 | Change | What it does |
 |---|---|
@@ -19,11 +23,27 @@ A Web UI plugin for [DeepSeek Harness](https://github.com/deepseek-ai). What get
 | **Batch unpin** | Removes every selected pin after a confirmation that lists each source and excerpt; the transcript is untouched; one commit |
 | **Confirmation dialogs** | All three batch actions open a confirmation first: which pins, where they come from, excerpts; live add/skip counts for tags, total characters for quotes, an irreversible-action warning for unpin; Esc / backdrop cancel |
 | **Fix along the way** | Quoting a single card from another conversation in 「全部」 used to fail because the target conversation was resolved wrongly; it now lands in the current composer like batch quote, with the origin line naming its own conversation |
-| **One check command** | `npm run check`: 28 steps / 25 probes (new `test/batch.js`, 32 checks) |
 
-**Compatibility**: the data format is unchanged and a 1.3.0 backup imports directly. The map needs the host's `conversation.view` slot; on older hosts the tab simply does not appear, and nothing else is affected.
+### Fragment map
 
-> Earlier, 1.3.0 turned what you have read into assets (merged pins, the fragment map, summary search); 1.2.0 made your data portable (JSON backup and restore); 1.1.1 only fixed the version number inside the packaged README.
+| Change | What it does |
+|---|---|
+| **Project blocks** | Pinned conversations are grouped by the host's Workspaces; without a workspace service the map falls back to `cwd`, with `未分组` and `原会话不在本机` as their own blocks; an empty workspace creates no block |
+| **Three-column block grid** | Project blocks run three across while cards inside a block stay two-up; each block starts with 6 conversations (2×3); `还有 N 个对话` reveals the next batch; the current conversation always sorts first; block headers fold; the old silent 40-conversation cap is gone |
+| **Larger initial framing** | The auto-fit ceiling moves from 1.05 to 1.3, with block width and type sizes adjusted; on a wide window the map fills more of the width and opens with larger, clearer text |
+| **Edges off by default** | Top control `关系线：关 / 块间 / 全部`; lines appear after a ~160ms hover or when a `↔` / block-header badge is pinned, and stay after the pointer leaves; Esc or clicking empty space releases. Unrelated blocks and cards fade |
+| **Hidden endpoints** | When the target is behind pagination the line ends on the target block's `还有 N 个对话` tile; when the target block is folded it ends on a header port with the count and names. Clicking the port expands the target and pins the source |
+| **Tag blocks** | The drill layer no longer has a centre conversation card. Pins are grouped by tag, most-used first, `未打标签` last. A multi-tag pin has a full copy in every tag block, with a `同源 ×n` badge and linked highlighting; hovering a tag block header shows shared-pin counts between tags |
+| **Block colours** | Eight swatches plus neutral grey for `未打标签` / `原会话不在本机`; the same block keeps its color across reloads, adjacent blocks never share one, and colors may repeat. Headers, card strips, badges, ports and hover lines inherit the block color |
+| **Whole-block drag** | Drag a block by its header; cards stay put inside it. Dragging shows that block's relations and gently nudges neighbours. On release the block avoids overlap with its actual box, returning to its previous offset when no clear spot is found. Existing offsets re-settle when paging, folding or expanding changes block heights. Offsets, paging and folding stay in memory; no new storage keys |
+| **Handfeel and cost** | Hover, pin, block drag, pan and zoom write DOM/SVG and refs directly, with no React re-render; drag and pan run on rAF and base lines redraw only after the gesture; grouping recomputes only when data changes |
+| **Reliable hover exit** | Leaving a card, briefly crossing another card, moving to empty space or leaving the map all clear the hover mask; a transient hoverable no longer leaves the old state stuck. `pointermove` / `pointerleave` backstops and fades are quicker |
+| **One check command** | `npm run check`: 29 steps / 26 probes (new `test/batch.js` 32 checks, `test/map-blocks.js` 33 checks) |
+
+**Compatibility**: the data format and storage keys are unchanged; backups from 1.3.0 and earlier import directly. The map needs the host's `conversation.view` slot; on older hosts the tab simply does not appear, and nothing else is affected. Project blocks use the host's `workspaces` when available, fall back to `cwd`, and never write a new field.
+
+> Earlier, 1.3.0 turned what you have read into assets (merged pins, the fragment map, summary search); 1.2.0 made your data portable (JSON backup and restore).
+
 ## Install
 
 Requires the Harness Web UI (`dsh web`). One command — it also **selects the bundle into your profile** for you:
@@ -224,18 +244,23 @@ A merge only rewrites the anchor and the text; it never adds a record. Tags are 
 
 ### 10. The fragment map
 
-A 「片段地图」 tab next to 「对话」 and 「轨迹」 in the main column:
+A 「片段地图」 tab next to 「对话」 and 「轨迹」 in the main column. Both layers are three-column grids of blocks (cards inside a block stay two-up):
 
-| Level | Nodes | Edges | Interactions |
+| Level | Blocks | Cards inside a block | Relations |
 |---|---|---|---|
-| Global | Conversations that have pins | **One summary citing both sides** (weight = how many such summaries) | Click a conversation → drill in; click empty space → back |
-| Drilled | That conversation's passages + the conversation itself | **Tags shared inside this conversation**; tags on more than 8 passages become a legend | Hover popover; click a passage to jump; click the centre to return to the conversation |
+| Global | Conversations with pins grouped by the host's Workspaces; without a workspace service they group by `cwd`; `未分组` and `原会话不在本机` stand alone | The first 6 conversations, current conversation first; `还有 N 个对话` reveals the next batch; headers fold | A connection exists only when one summary cites both sides; the block header shows `↔ projects · summaries`, a conversation card shows `↔ connected conversations` |
+| Drilled | That conversation's pins grouped by tag, most-used first; `未打标签` always last | The first 8 pins per block; a multi-tag pin has a full copy in every tag block; `同源 ×n` marks copies | Hovering a card lights every copy; tag block headers show shared-pin counts |
 
-- **No relation, no line**: with no cross-conversation summary the global layer is a field of loose conversations — that is the truth, and no weak links are invented
-- **Hover tracing**: nodes and edges connected to the card under the pointer stay lit, the rest fade
-- **Dragging**: cards drag freely in every direction; on release they separate so **no two cards overlap**; positions live in memory only and reset on reload
-- **Camera**: drag empty space to pan, wheel to zoom around the pointer; 「整理」 clears drag offsets, 「适应窗口」 frames the base layout plus dragged cards, 「重置」 returns to 1:1
-- **Jumping**: clicking a passage switches back to the conversation and locates it; a waiting card says 「正在切到对话并定位…」 and failures explain themselves
+- **Edges off by default**: the top control is `关系线：关 / 块间 / 全部`; `关` shows lines only on hover or pin, `块间` keeps aggregate block-to-block relations visible, `全部` keeps all visible individual relations
+- **Hover and pin**: a ~160ms hover traces one hop. Click a conversation's `↔`, a block-header badge, a tag badge, or a pin's `同源` badge to pin it; the state survives the pointer leaving. Click it again, press Esc, or click empty space to release. The header shows pinned state; hovering previews another node and then returns to the pinned one
+- **What the counts mean**: a conversation card's `↔ n` counts **distinct connected conversations** (multiple summaries between the same pair are counted in the tooltip and the block badge); a project block badge is `connected projects · summaries`; a tag block badge is `other tags sharing pins`; a label on a tag-to-tag line is `shared pins`
+- **Hidden endpoints**: when a target is behind pagination, its line ends on the target block's `还有 N 个对话 / 还有 N 条片段` tile; when the target block is folded, it ends on a dotted header port with the hidden count and names. Clicking either expands the target and pins the source. Hidden same-tag copies are handled the same way
+- **Whole-block drag**: drag a block by its header; cards do not move independently. Dragging shows that block's relations and gently nudges neighbours. On release, if the block lands on another one it moves along the smaller overlap axis according to the real block heights; if no clear spot is found it returns to its previous offset instead of accepting an overlap. Later paging, folding or expanding can change a block's height; existing offsets are re-settled in place so the new layout does not leave stacks. The offset stays in memory. Paging and folding are memory-only too, and no new storage key is written
+- **Block colours**: every block has a theme color (eight swatches, repeats allowed, stable hash, adjacent blocks differ; `未打标签` and `原会话不在本机` use neutral grey). Block headers, card strips, badges, ports and hover lines inherit it; light and dark themes mix the color with host tokens
+- **Camera**: drag empty space to pan, wheel to zoom around the pointer; 「整理」 clears drag offsets, 「适应窗口」 frames the current block layout, 「重置」 returns to 1:1. Entering a layer auto-fits once, up to 1.3× on a wide window; expanding, folding or dragging never moves the camera automatically afterwards
+- **Opening and jumping**: clicking a conversation card in the global layer drills into its tag blocks without switching the current conversation; the drill header's `打开对话 →` switches; clicking a pin card switches to the source conversation and locates the passage. A waiting card says 「正在切到对话并定位…」 and failures explain themselves. With nothing pinned, clicking empty space in the drill layer also returns to the global layer; while something is pinned, the first blank click only releases it
+- **No relation, no line**: without a cross-conversation summary, or without a shared tag, the line does not exist; the hover-only traces merely draw relations that are already there
+- **Dragging, hovering and scrolling never mutate data**: they only change memory state and the DOM; paging, folding and offsets are never written to local storage
 
 ### 11. The summaries view
 
@@ -271,7 +296,7 @@ Selection mode is no longer only for summaries: both pin views can enter it.
 - **It never switches your conversation.** Clicking a card from another conversation in 「全部」 explains itself instead of moving you out of what you are reading.
 - **No context injection.** Nothing is ever quietly pushed into the model's context; either you quote it, or the model asks for it explicitly (the latter is not implemented yet).
 - **No hidden state.** Pinning is an explicit action, and so is deleting.
-- **Map positions are never persisted.** They are just "how I want it right now"; a reload returns to the deterministic grid, and 「整理」 does the same.
+- **Map positions are never persisted.** They are just "how I want it right now"; a reload returns to the deterministic project/tag block grid, and 「整理」 does the same.
 - **The map draws no weak links.** Two nodes without a shared summary or tag never get a line.
 
 ## Known limitations
@@ -283,8 +308,7 @@ Selection mode is no longer only for summaries: both pin views can enter it.
 - **The 「全部」 view sorts and filters across every conversation**; with many entries, folding groups or filtering by tag beats scrolling to the bottom.
 - **The import report cannot tell "never imported" from "imported, then deleted"**: this plugin keeps no tombstones, so the report only says "not on this machine / source conversation is missing". That is a deliberate trade — a separate storage key for one edge case may never be used by a future version, and deletions would get harder to handle.
 - **An imported passage may not jump back to its source**: if it came from another machine, or that conversation was deleted, the card is marked 「原会话不在本机」 — the content is intact, copy and delete still work, only the jump is unavailable. Copying the matching .dsh/sessions back restores it.
-- **The fragment map needs the host's `conversation.view` slot.** On older hosts the tab does not appear and nothing else is affected; its jumps rely on `uiWorkspace.openSession`, which reports when missing instead of pretending.
-- **If data changes elsewhere during a drag** (a pin deleted in another window), the directly written line references can go stale; release and drag again.
+- **The fragment map needs the host's `conversation.view` slot.** On older hosts the tab does not appear and nothing else is affected; its jumps rely on `uiWorkspace.openSession`, which reports when missing instead of pretending. Project blocks prefer the host's `workspaces` service, fall back to each Session's `cwd`, and put sessions with neither under `未分组`.
 
 ## Compatibility
 

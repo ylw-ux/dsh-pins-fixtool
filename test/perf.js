@@ -17,12 +17,10 @@ const check = (name, ok, detail = '') => results.push([name, ok, detail]);
 
 // 1) 行查找不再是对每个 pin 扫所有行
 check('绘制用 byKey 查找表定位行', src.includes('const byKey = new Map();') && src.includes('byKey.get(pin.anchor?.flowKey)'));
-check('连线跟随拖动后的位置', /const from = positionOf\(edge\.a\)/.test(src) && /const to = positionOf\(edge\.b\)/.test(src));
 check(
   '总结视图不渲染片段专用控件',
   src.includes("mode !== 'summaries' && tags.length > 0") && src.includes("creating && mode !== 'summaries'"),
 );
-check('悬停浮窗跟随拖动后的位置', /const position = positionOf\(hoverNode\.id\)/.test(src));
 check(
   '总结视图的导出被显式拒绝，不会悄悄导出片段',
   src.includes("if (input?.mode === 'summaries')") && src.includes('总结视图暂时不支持导出'),
@@ -71,33 +69,28 @@ check(
     orderIndex('const presenceById = React.useMemo') > orderIndex('const sessionGroups = React.useMemo'),
 );
 
-// 8) 片段地图手感：逐帧直写、不产生 React 提交
-check('卡片改 transform 定位（不写 left/top）', src.includes('translate3d(${x}px, ${y}px, 0)') && src.includes('left:0;top:0;display:flex'));
-check('拖动位置不再进 React state', !/setDragPos\(/.test(src) && !/dragPosRef/.test(src));
-check(
-  '拖动与平移的逐帧写入走 rAF',
-  /state\.frame = window\.requestAnimationFrame/.test(src) && /pan\.frame = window\.requestAnimationFrame/.test(src),
-);
-check('连线端点可被直写（data-edge/端点）', src.includes("'data-edge':") && src.includes("getAttribute('data-a')"));
-check(
-  '平移不在 pointermove 里 setView',
-  (() => {
-    const block = src.match(/const onPointerMove = \(event\) => \{[\s\S]*?\n      \};/);
-    return Boolean(block) && !/setView\(/.test(block[0]);
-  })(),
-);
+// 8) 片段地图：分块模型 + 逐帧直写、不产生 React 提交
+const mapStart = src.indexOf('function PinsMapView(props) {');
+const mapEnd = src.indexOf('/** The overlay modal:', mapStart);
+const map = mapStart >= 0 && mapEnd > mapStart ? src.slice(mapStart, mapEnd) : '';
+check('地图组件边界可定位', Boolean(map));
+check('旧环形/四列布局已退休，布局交给三列块网格 CSS', !/function layoutConversationMap|function layoutPinRing|function buildSessionPinGraph/.test(src) && src.includes('grid-template-columns:repeat(3,440px)') && src.includes('align-items:start'));
+check('块拖动用 transform 直写（不改 left/top）', map.includes('blockEl.style.transform = `translate(${state.x}px, ${state.y}px)`') && !/setDragPos\(/.test(src) && !/dragPosRef/.test(src));
+check('悬停不触发 React 渲染（hover 只写 ref + overlay）', map.includes('hoverRef.current = focus;') && map.includes('api.activateHover(focus)') && !/setHovered\(/.test(src) && !/setHover\(/.test(map));
+check('拖动/平移的逐帧写入走 rAF', /state\.frame = window\.requestAnimationFrame/.test(map) && /frame = window\.requestAnimationFrame\(\(\) =>/.test(map));
+check('地图平移/缩放不经过 React state', Boolean(map) && !/setView\(/.test(map) && map.includes('viewRef.current = {') && map.includes('world.style.transform ='));
+check('拖块每帧跳过基础线，只刷 active overlay', /refreshOverlay\(\{ skipBase: true \}\)/.test(map) && /function frameDrag\(state, now\)/.test(map));
+check('地图是纯读取视图（不写 localStorage / store / summaryStore）', Boolean(map) && !/localStorage|setItem|writeJson|store\.(?:add|remove|merge|addTag|removeTag|update)\(|summaryStore\.(?:add|remove|update|reload)\(/.test(map));
+check('悬停离场有 pointermove / pointerleave 兜底', map.includes('pointerMove(event)') && map.includes('pointerLeave()') && map.includes('scheduleHoverClear(hoverRef.current)'));
+check('初始取景允许三列网格放大到 1.3，不被旧 1.05 上限卡住', map.includes('Math.min(1.3, availW / bw, availH / bh)'));
+check('拖块时邻居在同一帧被带动并重画', /for \(const neighbor of state\.neighbors\)[\s\S]{0,600}refreshOverlay\(\{ skipBase: true \}\)/.test(map));
+check('手势结束后提交偏移并恢复实时位置', map.includes('if (!dragRef.current) {') && map.includes('applyOffsets();') && map.includes('offsetsRef.current.set(state.offsetKey'));
+check('拖放落点先经过块级防重叠（找不到空位回退原偏移）', map.includes('resolveBlockDrop(state)') && map.includes('settleBlockPosition(') && map.includes('const committed = offsetsRef.current.get(state.offsetKey)'));
+check('布局变化后会重新避让已有偏移', map.includes('settleOffsetsAfterLayout();') && map.includes('function settleOffsetsAfterLayout()'));
 check('弹簧用解析解（帧率无关）', /const wd = omega \* Math\.sqrt\(1 - zeta \* zeta\)/.test(src));
 check(
-  '手势提交后恢复实时位置',
-  /useLayoutEffect\(\(\) => \{[\s\S]{0,220}movingRef\.current/.test(src),
-);
-check(
   '邻居位移是纯视觉量且有归零分支',
-  /function neighborDisplacement\(/.test(src) && /state\.neighborScale = 0;/.test(src),
-);
-check(
-  '邻居的连线也在同一帧被直写',
-  src.includes('const affectedLines =') && /for \(const line of state\.affectedLines\)/.test(src),
+  /function neighborDisplacement\(/.test(src) && /state\.neighborScale <= 0\.02 \? 0 : state\.neighborScale \* 0\.82/.test(map),
 );
 
 // 9) 模型管理：列表 + 详情，按 id 编辑不改变默认模型

@@ -1,16 +1,17 @@
 /**
- * 探针：片段地图的手感数学（弹簧）。
+ * 探针：片段地图的手感数学（弹簧 + 落点分离）。
  *
  * 这些是「拖动跟手 + 落点回弹」的全部数学，必须保证：
  * - 一定收敛（不能永远在动，否则 rAF 永不停）；
  * - 帧率无关（120Hz/144Hz 的手感与 60Hz 一致）；
- * - 过冲有界（不能弹成弹簧床）。
+ * - 过冲有界（不能弹成弹簧床）；
+ * - 落点不能压在别的块上，块高不同也成立，负坐标四个方向都自由。
  *
  * 浏览器里的动画在组件里用 ref + rAF 驱动，但数学本身是纯函数，这里能在 Node 里跑几千帧。
  */
 const { sandbox, createSuite } = require('./lib');
 
-const api = sandbox(['springStep', 'neighborDisplacement'], { constants: ['NEIGHBOR_AMPLITUDE'] });
+const api = sandbox(['springStep', 'neighborDisplacement', 'settleBlockPosition'], { constants: ['NEIGHBOR_AMPLITUDE'] });
 
 const suite = createSuite('片段地图：手感数学');
 
@@ -85,5 +86,57 @@ const run = (target, frames, options) => {
   suite.check('邻居越远，衰减越多', far.dx < big.dx, JSON.stringify({ far, big }));
   const zero = api.neighborDisplacement(100, 0, { dragDistance: 200, scale: 0 });
   suite.check('松手归零（scale=0）', zero.dx === 0 && zero.dy === 0, JSON.stringify(zero));
+}
+
+// 8. 落点分离：块大小可变，任何两张块都不能重叠
+{
+  const overlaps = (left, width, height, other) => {
+    const overlapX = Math.min(left.x + width, other.x + other.width) - Math.max(left.x, other.x);
+    const overlapY = Math.min(left.y + height, other.y + other.height) - Math.max(left.y, other.y);
+    return overlapX > 0 && overlapY > 0;
+  };
+  const free = api.settleBlockPosition({ x: 300, y: 200 }, { width: 440, height: 300 }, []);
+  suite.check('没有其它块 → 原地不动', free && free.x === 300 && free.y === 200, JSON.stringify(free));
+
+  const negative = api.settleBlockPosition({ x: -500, y: -300 }, { width: 440, height: 300 }, []);
+  suite.check('负坐标四个方向都自由（不钳到 0）', negative && negative.x === -500 && negative.y === -300, JSON.stringify(negative));
+
+  const touching = api.settleBlockPosition({ x: 0, y: 0 }, { width: 100, height: 100 }, [{ x: 116, y: 0, width: 100, height: 100 }]);
+  suite.check('只隔 16px 且不重叠 → 不动', touching && touching.x === 0 && touching.y === 0, JSON.stringify(touching));
+
+  const horizontal = api.settleBlockPosition({ x: 500, y: 100 }, { width: 440, height: 300 }, [{ x: 700, y: 100, width: 440, height: 300 }]);
+  suite.check(
+    '宽块横向重叠 → 沿较小的 x 轴让开',
+    horizontal && !overlaps(horizontal, 440, 300, { x: 700, y: 100, width: 440, height: 300 }),
+    JSON.stringify(horizontal),
+  );
+
+  const vertical = api.settleBlockPosition({ x: 0, y: 100 }, { width: 440, height: 300 }, [{ x: 0, y: 300, width: 440, height: 120 }]);
+  suite.check(
+    '高块纵向重叠 → 沿较小的 y 轴让开',
+    vertical && !overlaps(vertical, 440, 300, { x: 0, y: 300, width: 440, height: 120 }),
+    JSON.stringify(vertical),
+  );
+
+  const obstacles = [
+    { x: 80, y: 0, width: 100, height: 200 },
+    { x: 0, y: 80, width: 200, height: 100 },
+  ];
+  const crowded = api.settleBlockPosition({ x: 0, y: 0 }, { width: 100, height: 100 }, obstacles);
+  suite.check(
+    '多块夹住时结果与所有块都不重叠',
+    crowded && obstacles.every((other) => !overlaps(crowded, 100, 100, other)),
+    JSON.stringify(crowded),
+  );
+
+  const surrounded = api.settleBlockPosition(
+    { x: 0, y: 0 },
+    { width: 100, height: 100 },
+    [...obstacles, { x: -120, y: -80, width: 100, height: 100 }],
+  );
+  suite.check('找不到空位 → 返回 null（调用方回退到原偏移，不硬接受重叠）', surrounded === null, JSON.stringify(surrounded));
+
+  const bad = api.settleBlockPosition({ x: 10, y: 20 }, { width: 0, height: 0 }, [{ x: 0, y: 0, width: 0, height: 0 }]);
+  suite.check('零尺寸障碍不产生 NaN', bad && Number.isFinite(bad.x) && Number.isFinite(bad.y), JSON.stringify(bad));
 }
 suite.end();

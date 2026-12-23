@@ -3925,13 +3925,13 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
   .dsh-pins-return,.dsh-pins-card,.dsh-pins-card .txt,.dsh-pins-card[data-open] .txt.is-open,
   .dsh-pins-bar input,.dsh-pins-root .search input,.dsh-pins-card .tagrow input{transition:none}
   .dsh-pins-card.is-pulse,.dsh-pins-card.is-fresh,.dsh-pins-root .group-block.is-pulse,
-  .dsh-pins-note,[data-dsh-pins-flash],.dsh-pins-map-node,.dsh-pins-map-edge{animation:none}
+  .dsh-pins-note,[data-dsh-pins-flash],.dsh-pins-map-edge{animation:none}
   .dsh-pins-card.is-fresh{border-color:var(--dsw-alias-brand-primary);
     background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent)}
   [data-dsh-pins-flash]{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent)}}
 
-/* 片段地图：对话级全局图。DOM 卡片做节点，一层只画边的 SVG，坐标由 JS 算好；缩放与平移
-   只改外层 wrapper 的那一个 transform，两层永远对得上。 */
+/* 片段地图：项目块 / Tag 块两级同构。React 只画结构，悬停、钉住、拖块、平移缩放都
+   直接写 DOM 与 SVG，不经过 React 提交；块的底色全部由 --dsh-pins-map-color 混主题令牌得到。 */
 .dsh-pins-map{display:flex;flex:1;flex-direction:column;min-height:0;height:100%;position:relative;
   background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-family:inherit}
 .dsh-pins-map-head{display:flex;align-items:center;gap:8px;flex:none;padding:10px 14px;
@@ -3940,76 +3940,182 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 .dsh-pins-map-head b{color:var(--dsw-alias-label-primary);font:var(--dsw-font-xxs-strong-12)}
 .dsh-pins-map-badge{padding:1px 6px;border:1px solid var(--dsw-alias-border-l2);
   border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-tertiary)}
+.dsh-pins-map-pinned{color:var(--dsw-alias-label-primary);
+  border-color:color-mix(in srgb,var(--dsw-alias-state-business-primary) 38%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--dsw-alias-state-business-primary) 9%,transparent)}
 .dsh-pins-map-spacer{flex:1;min-width:8px}
 .dsh-pins-map-tool{padding:4px 10px;border:1px solid var(--dsw-alias-border-l2);
   border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-overlay);
   color:var(--dsw-alias-label-secondary);font:inherit;cursor:pointer}
 .dsh-pins-map-tool:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.dsh-pins-map-seg{display:inline-flex;align-items:center;gap:2px;padding:2px;
+  border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-sm);
+  background:var(--dsw-alias-bg-layer-2)}
+.dsh-pins-map-seg-label{padding:0 4px 0 6px;font-size:var(--dsw-font-xxxs-11-font-size,11px);
+  color:var(--dsw-alias-label-tertiary);white-space:nowrap}
+.dsh-pins-map-seg-btn{height:22px;padding:0 8px;border:none;border-radius:var(--dsw-radius-sm);
+  background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;
+  font-size:var(--dsw-font-xxxs-11-font-size,11px);cursor:pointer}
+.dsh-pins-map-seg-btn:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-pins-map-seg-btn[data-on]{background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);
+  font-weight:600;box-shadow:var(--dsw-elevation-soft)}
 .dsh-pins-map-body{position:relative;flex:1;min-height:0;overflow:hidden;cursor:grab;touch-action:none}
 .dsh-pins-map-body[data-dragging]{cursor:grabbing}
-.dsh-pins-map-world{position:absolute;left:0;top:0;transform-origin:0 0}
-.dsh-pins-map-edges{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
-.dsh-pins-map-edge{stroke:var(--dsw-alias-border-l2);fill:none}
-.dsh-pins-map-node{position:absolute;left:0;top:0;display:flex;flex-direction:column;justify-content:center;gap:3px;
-  padding:0 12px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);
-  border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-overlay);
-  box-shadow:var(--dsw-elevation-prominent);overflow:hidden;user-select:none}
-.dsh-pins-map-node:hover{border-color:var(--dsw-alias-brand-primary)}
-.dsh-pins-map-node[data-current]{border-color:var(--dsw-alias-brand-primary);
-  box-shadow:0 0 0 3px color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,transparent)}
-.dsh-pins-map-node b{font:var(--dsw-font-xxs-strong-12);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dsh-pins-map-node span{font-size:var(--dsw-font-xxs-12-font-size,12px);color:var(--dsw-alias-label-tertiary);
-  white-space:nowrap}
-.dsh-pins-map-empty{display:flex;flex:1;align-items:center;justify-content:center;padding:24px;text-align:center;
-  color:var(--dsw-alias-label-tertiary);font-size:var(--dsw-font-xxs-12-font-size,12px)}
+.dsh-pins-map-world{position:absolute;left:0;top:0;width:max-content;transform-origin:0 0;will-change:transform}
+.dsh-pins-map-blocks{position:relative;z-index:2;width:max-content;padding:30px}
+.dsh-pins-map-block-grid{display:grid;grid-template-columns:repeat(3,440px);gap:18px;align-items:start;
+  width:calc(440px*3 + 18px*2)}
+.dsh-pins-map-edges{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:5}
+.dsh-pins-map-edge{fill:none;stroke-linecap:round;pointer-events:none;transition:opacity 110ms ease}
+.dsh-pins-map-edge.base{stroke:var(--dsw-alias-border-l2);opacity:.42}
+.dsh-pins-map-edge.active{opacity:.95}
+.dsh-pins-map-edges.has-active .dsh-pins-map-edge.base{opacity:.1}
+.dsh-pins-map-edge-label{font-size:var(--dsw-font-xxxs-11-font-size,11px);font-weight:600;
+  fill:var(--dsw-alias-label-secondary);paint-order:stroke;stroke:var(--dsw-alias-bg-base);
+  stroke-width:3.5px;stroke-linejoin:round;pointer-events:none}
+.dsh-pins-map-edge-dot{fill:var(--dsw-alias-bg-base);stroke-width:2}
+
+/* Blocks: every color comes from the block's own --dsh-pins-map-color mixed with theme tokens. */
+.dsh-pins-map-block{position:relative;background:var(--dsw-alias-bg-overlay);
+  border:1px solid color-mix(in srgb,var(--dsh-pins-map-color) 28%,var(--dsw-alias-border-l1));
+  border-radius:var(--dsw-radius-md);box-shadow:var(--dsw-elevation-prominent);
+  transition:opacity 140ms ease,border-color 140ms ease,box-shadow 140ms ease}
+.dsh-pins-map-blocks.has-active .dsh-pins-map-block:not(.is-related){opacity:.4}
+.dsh-pins-map-block.is-related{border-color:color-mix(in srgb,var(--dsh-pins-map-color) 58%,var(--dsw-alias-border-l2))}
+.dsh-pins-map-block.is-dragging{z-index:20;
+  box-shadow:var(--dsw-elevation-prominent),0 0 0 2px color-mix(in srgb,var(--dsh-pins-map-color) 35%,transparent)}
+.dsh-pins-map-block.is-folded{box-shadow:var(--dsw-elevation-soft)}
+.dsh-pins-map-block-head{position:relative;display:flex;align-items:center;gap:9px;padding:10px 9px 9px 12px;
+  border-bottom:1px solid color-mix(in srgb,var(--dsh-pins-map-color) 17%,var(--dsw-alias-border-l1));
+  border-radius:calc(var(--dsw-radius-md) - 1px) calc(var(--dsw-radius-md) - 1px) 0 0;
+  background:linear-gradient(90deg,color-mix(in srgb,var(--dsh-pins-map-color) 11%,var(--dsw-alias-bg-overlay)),
+    var(--dsw-alias-bg-overlay) 72%);
+  cursor:grab;user-select:none}
+.dsh-pins-map-block-head:active{cursor:grabbing}
+.dsh-pins-map-block.is-folded .dsh-pins-map-block-head{border-bottom-color:transparent;
+  border-radius:calc(var(--dsw-radius-md) - 1px)}
+.dsh-pins-map-color{flex:none;width:10px;height:10px;border-radius:50%;
+  background:var(--dsh-pins-map-color);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--dsh-pins-map-color) 17%,transparent)}
+.dsh-pins-map-block-title-wrap{flex:1;min-width:0}
+.dsh-pins-map-block-title{display:flex;align-items:center;gap:6px;
+  font-size:14px;font-weight:700;line-height:1.35;color:var(--dsw-alias-label-primary)}
+.dsh-pins-map-block-title-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-pins-map-block-meta{margin-top:2px;font-size:12px;
+  color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsh-pins-map-current{flex:none;font-size:11px;line-height:1;padding:3px 5px;border-radius:999px;font-weight:600;
+  color:var(--dsw-alias-label-primary);
+  background:color-mix(in srgb,var(--dsh-pins-map-color) 18%,transparent);
+  border:1px solid color-mix(in srgb,var(--dsh-pins-map-color) 36%,transparent)}
+.dsh-pins-map-chip,.dsh-pins-map-badge-btn{flex:none;height:22px;padding:0 8px;border-radius:999px;
+  border:1px solid color-mix(in srgb,var(--dsh-pins-map-color) 32%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--dsh-pins-map-color) 7%,var(--dsw-alias-bg-overlay));
+  color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;
+  font-weight:600;line-height:1;cursor:pointer;white-space:nowrap;
+  transition:background 140ms ease,color 140ms ease,border-color 140ms ease,box-shadow 140ms ease}
+.dsh-pins-map-chip:hover,.dsh-pins-map-badge-btn:hover{color:var(--dsw-alias-label-primary);
+  background:color-mix(in srgb,var(--dsh-pins-map-color) 14%,var(--dsw-alias-bg-overlay));
+  border-color:color-mix(in srgb,var(--dsh-pins-map-color) 55%,var(--dsw-alias-border-l2))}
+.dsh-pins-map-chip.is-pinned,.dsh-pins-map-badge-btn.is-pinned{color:var(--dsw-alias-label-primary);
+  background:color-mix(in srgb,var(--dsh-pins-map-color) 22%,var(--dsw-alias-bg-overlay));
+  border-color:var(--dsh-pins-map-color);
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--dsh-pins-map-color) 20%,transparent)}
+.dsh-pins-map-port{flex:none;height:22px;padding:0 8px;border-radius:999px;
+  border:1px dashed color-mix(in srgb,var(--dsh-pins-map-color) 70%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--dsh-pins-map-color) 14%,transparent);
+  color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;
+  font-weight:600;cursor:pointer;white-space:nowrap}
+.dsh-pins-map-port:hover{background:color-mix(in srgb,var(--dsh-pins-map-color) 22%,transparent)}
+.dsh-pins-map-port[hidden]{display:none}
+.dsh-pins-map-fold{flex:none;width:24px;height:24px;border:none;border-radius:var(--dsw-radius-sm);
+  background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;
+  font-size:var(--dsw-font-xxs-12-font-size,12px);line-height:1;cursor:pointer}
+.dsh-pins-map-fold:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+.dsh-pins-map-block-body{padding:12px}
+.dsh-pins-map-card-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+
+/* Cards inside blocks. */
+.dsh-pins-map-conv-card,.dsh-pins-map-pin-card{position:relative;display:flex;flex-direction:column;
+  justify-content:space-between;gap:8px;min-height:66px;padding:10px 9px 9px 12px;
+  border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-sm);
+  background:var(--dsw-alias-bg-layer-1);cursor:pointer;outline:none;user-select:none;overflow:hidden;
+  transition:border-color 130ms ease,background 130ms ease,box-shadow 130ms ease,opacity 130ms ease}
+.dsh-pins-map-conv-card::before,.dsh-pins-map-pin-card::before{content:"";position:absolute;left:0;top:9px;bottom:9px;
+  width:3px;border-radius:0 3px 3px 0;background:color-mix(in srgb,var(--dsh-pins-map-color) 72%,transparent)}
+.dsh-pins-map-conv-card:hover,.dsh-pins-map-pin-card:hover{
+  border-color:color-mix(in srgb,var(--dsh-pins-map-color) 42%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--dsh-pins-map-color) 5%,var(--dsw-alias-bg-layer-1));
+  box-shadow:var(--dsw-elevation-soft)}
+.dsh-pins-map-conv-card.is-dim,.dsh-pins-map-pin-card.is-dim{opacity:.25}
+.dsh-pins-map-conv-card.is-lit,.dsh-pins-map-pin-card.is-lit{
+  border-color:color-mix(in srgb,var(--dsh-pins-map-color) 58%,var(--dsw-alias-border-l2));
+  background:color-mix(in srgb,var(--dsh-pins-map-color) 8%,var(--dsw-alias-bg-layer-1));
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--dsh-pins-map-color) 18%,transparent)}
+.dsh-pins-map-conv-card.is-source,.dsh-pins-map-pin-card.is-source{border-color:var(--dsh-pins-map-color);
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--dsh-pins-map-color) 30%,transparent),var(--dsw-elevation-soft)}
+.dsh-pins-map-conv-title{font-size:13px;font-weight:600;line-height:1.4;color:var(--dsw-alias-label-primary);
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.dsh-pins-map-conv-meta{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;
+  font-size:12px;color:var(--dsw-alias-label-tertiary)}
+.dsh-pins-map-pins-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-pins-map-conv-card.is-current .dsh-pins-map-pins-label{
+  color:color-mix(in srgb,var(--dsh-pins-map-color) 80%,var(--dsw-alias-label-primary));font-weight:600}
+.dsh-pins-map-pin-text{font-size:12px;line-height:1.5;
+  color:var(--dsw-alias-label-primary);
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.dsh-pins-map-pin-meta{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+.dsh-pins-map-pin-tag{font-size:11px;font-weight:600;
+  color:color-mix(in srgb,var(--dsh-pins-map-color) 80%,var(--dsw-alias-label-primary));
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsh-pins-map-badge-btn{height:22px;font-size:11px}
+.dsh-pins-map-load-more{grid-column:1 / -1;display:flex;align-items:center;justify-content:center;gap:3px;
+  height:34px;padding:0 10px;border:1px dashed color-mix(in srgb,var(--dsh-pins-map-color) 35%,var(--dsw-alias-border-l2));
+  border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);
+  font:inherit;font-size:12px;cursor:pointer;
+  transition:background 140ms ease,color 140ms ease,border-color 140ms ease,box-shadow 140ms ease}
+.dsh-pins-map-load-more:hover{background:color-mix(in srgb,var(--dsh-pins-map-color) 8%,var(--dsw-alias-bg-overlay));
+  color:var(--dsw-alias-label-primary);
+  border-color:color-mix(in srgb,var(--dsh-pins-map-color) 55%,var(--dsw-alias-border-l2))}
+.dsh-pins-map-load-more.is-port{border-style:solid;border-color:var(--dsh-pins-map-color);
+  background:color-mix(in srgb,var(--dsh-pins-map-color) 14%,var(--dsw-alias-bg-overlay));
+  color:var(--dsw-alias-label-primary);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--dsh-pins-map-color) 16%,transparent)}
+.dsh-pins-map-load-port{color:color-mix(in srgb,var(--dsh-pins-map-color) 80%,var(--dsw-alias-label-primary));font-weight:600}
+.dsh-pins-map-load-port[hidden]{display:none}
+
+/* Floating helpers over the canvas. */
+.dsh-pins-map-empty{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;padding:24px;text-align:center;color:var(--dsw-alias-label-tertiary);
+  font-size:var(--dsw-font-xxs-12-font-size,12px);pointer-events:none}
 .dsh-pins-map-empty b{display:block;margin-bottom:6px;color:var(--dsw-alias-label-secondary)}
 .dsh-pins-map-empty p{margin:0;line-height:1.6}
-
-/* 钻取层：中间是对话本身，四周是它的片段。只有卡片可点，空白处点击回到上一层。 */
-.dsh-pins-map-node.is-conversation,.dsh-pins-map-node.is-pin{cursor:grab}
-.dsh-pins-map-node.is-conversation:active,.dsh-pins-map-node.is-pin:active{cursor:grabbing}
-.dsh-pins-map-node.is-pin{padding:0 10px;gap:2px}
-.dsh-pins-map-node.is-pin b{font:var(--dsw-font-xxs-12-font-size,12px);font-weight:500}
-.dsh-pins-map-node.is-hover{border-color:var(--dsw-alias-brand-primary);
-  background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,var(--dsw-alias-bg-overlay))}
-.dsh-pins-map-node.is-center{cursor:pointer;justify-content:center;gap:4px;
-  border-color:var(--dsw-alias-brand-primary);
-  background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,var(--dsw-alias-bg-overlay))}
-.dsh-pins-map-open{color:var(--dsw-alias-brand-primary);font-size:var(--dsw-font-xxs-12-font-size,12px)}
-.dsh-pins-map-legend{display:inline-flex;gap:6px;color:var(--dsw-alias-label-tertiary)}
-.dsh-pins-map-pop{position:absolute;z-index:2;width:280px;padding:8px 10px;box-sizing:border-box;
+.dsh-pins-map-hint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:6;
+  max-width:calc(100% - 28px);padding:7px 14px;border:1px solid var(--dsw-alias-border-l1);
+  border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-bg-overlay) 90%,transparent);
+  backdrop-filter:blur(10px);color:var(--dsw-alias-label-secondary);
+  font-size:var(--dsw-font-xxxs-11-font-size,11px);line-height:1.6;text-align:center;
+  box-shadow:var(--dsw-elevation-soft);pointer-events:none}
+.dsh-pins-map-pop{position:absolute;z-index:7;display:none;width:280px;padding:8px 10px;box-sizing:border-box;
   border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);
   background:var(--dsw-alias-bg-overlay);box-shadow:var(--dsw-elevation-prominent);
   color:var(--dsw-alias-label-primary);font-size:var(--dsw-font-xxs-12-font-size,12px);
   pointer-events:none}
+.dsh-pins-map-pop.is-show{display:block}
 .dsh-pins-map-pop b{display:block;font-weight:600;line-height:1.5;white-space:normal}
 .dsh-pins-map-pop-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;color:var(--dsw-alias-label-tertiary)}
-.dsh-pins-map-pop-hint{margin-top:6px;color:var(--dsw-alias-brand-primary)}
-
-/* 入场：一次性淡入。位置仍由网格/环决定，动画只碰透明度——不参与任何坐标计算，
-   所以"同数据两次打开位置一致"不受影响。 */
-@keyframes dsh-pins-map-in{from{opacity:0}to{opacity:1}}
-@keyframes dsh-pins-map-edge-in{from{stroke-opacity:0}to{stroke-opacity:1}}
-.dsh-pins-map-node{animation:dsh-pins-map-in 180ms ease-out}
-.dsh-pins-map-edge{animation:dsh-pins-map-edge-in 220ms ease-out}
-
-/* 悬停追踪：与指针所指卡片相连的一切保持明亮，其余淡出，结构才浮出来。 */
-.dsh-pins-map-node{transition:opacity 140ms ease,border-color 140ms ease,background 140ms ease}
-.dsh-pins-map-node.is-dim{opacity:.26}
-.dsh-pins-map-node.is-dragging{cursor:grabbing;z-index:3;transition:none;will-change:transform;
-  border-color:var(--dsw-alias-brand-primary)}
-.dsh-pins-map-edge{transition:stroke-opacity 140ms ease,stroke 140ms ease}
-.dsh-pins-map-edge.is-lit{stroke:var(--dsw-alias-brand-primary);stroke-opacity:.9}
-.dsh-pins-map-edge.is-dim{stroke-opacity:.1}
-
-/* 等待卡片：点片段后到对话真的切过去之间，让"正在做事"可见。 */
-.dsh-pins-map-wait{position:absolute;left:50%;top:16px;transform:translateX(-50%);z-index:4;
+.dsh-pins-map-pop-hint{margin-top:6px;color:var(--dsw-alias-label-primary)}
+.dsh-pins-map-wait{position:absolute;left:50%;top:16px;transform:translateX(-50%);z-index:8;
   display:flex;flex-direction:column;gap:2px;align-items:center;padding:8px 14px;box-sizing:border-box;
   border:1px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);
   background:var(--dsw-alias-bg-overlay);box-shadow:var(--dsw-elevation-prominent);
   color:var(--dsw-alias-label-secondary);font-size:var(--dsw-font-xxs-12-font-size,12px);
   pointer-events:none}
 .dsh-pins-map-wait b{color:var(--dsw-alias-label-primary);font-weight:600}
+.dsh-pins-map button:focus-visible,.dsh-pins-map [role="button"]:focus-visible{outline:none;
+  box-shadow:0 0 0 2px var(--dsw-alias-bg-base),0 0 0 4px var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary))}
+@media (prefers-reduced-motion:reduce){
+  .dsh-pins-map-block,.dsh-pins-map-conv-card,.dsh-pins-map-pin-card,.dsh-pins-map-edge,
+  .dsh-pins-map-chip,.dsh-pins-map-badge-btn,.dsh-pins-map-load-more{transition:none}}
       `;
       try {
         const element = document.createElement('style');
@@ -8945,85 +9051,367 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     }
 
     /**
-     * A tag shared by more passages than this is listed in the legend instead of drawn as edges.
-     *
-     * The bound is about edge count, not about the tag: nine passages would be 36 chords, which
-     * stops reading as structure. Five cut off relations that were still legible, which is what a
-     * reader noticed first.
+     * Color swatches a block can take. Hex stays legible in both host themes; the surface
+     * mixes it with theme tokens instead of using it as a flat fill. Neutral is reserved
+     * for the two "not really a project" blocks (missing source / untagged).
      */
-    const MAX_LINKED_TAG_PINS = 8;
+    const MAP_BLOCK_PALETTE = ['#3b82f6', '#8b5cf6', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#f97316', '#6366f1'];
+    const MAP_BLOCK_NEUTRAL = '#64748b';
+    /** First page of cards shown inside one block; the rest sits behind “还有 N 个”. */
+    const MAP_PAGE_PROJECTS = 6;
+    const MAP_PAGE_TAGS = 8;
+    /** Block key of the untagged bucket; no real tag block can collide because tags start with “tag:”. */
+    const MAP_TAG_UNTAGGED = '!untagged';
+
+    /** FNV-1a; stable across reloads (unlike Math.random), so a block keeps its color. */
+    function stableHash(value) {
+      const text = String(value ?? '');
+      let hash = 2166136261;
+      for (let index = 0; index < text.length; index += 1) {
+        hash ^= text.charCodeAt(index);
+        hash = Math.imul(hash, 16777619);
+      }
+      return hash >>> 0;
+    }
 
     /**
-     * One conversation's pin graph: nodes are its pins, edges are shared tags.
+     * Give every block a theme color, in visual order.
      *
-     * Only tags used `frequentTag` times or fewer are drawn as edges. Above that a tag becomes a
-     * colour plus a legend entry: one tag on twenty pins is 190 edges, which hides the structure
-     * it was supposed to show. Frequency is counted **inside this conversation only** — a tag
-     * shared with another conversation does not reach into this graph.
+     * Colors may repeat once the palette runs out, but two adjacent colored blocks never
+     * share a swatch. The choice is a stable hash of the block key rather than its index, so
+     * a block does not change color just because another block appeared above it.
      *
-     * @param pins - `store.list(sessionId)`.
-     * @returns `{ nodes, edges, legend }`; `legend` lists the tags too frequent to link.
+     * @param ids - block keys in render order.
+     * @param neutralIds - keys that should use the neutral swatch instead.
+     * @returns one color string per id, in the same order.
      */
-    function buildSessionPinGraph(pins, options) {
-      const frequent =
-        Number.isFinite(options?.frequentTag) && options.frequentTag >= 2 ? options.frequentTag : MAX_LINKED_TAG_PINS;
-      const nodes = [];
-      const tagCount = new Map();
-      for (const pin of pins ?? []) {
-        if (!pin || typeof pin.id !== 'string' || pin.id === '') continue;
-        const tags = [];
-        const seen = new Set();
-        for (const tag of Array.isArray(pin.tags) ? pin.tags : []) {
-          const name = normalizeTag(tag);
-          if (name === '' || seen.has(name)) continue;
-          seen.add(name);
-          tags.push(name);
-          tagCount.set(name, (tagCount.get(name) ?? 0) + 1);
+    function assignBlockColors(ids, neutralIds) {
+      const neutral = neutralIds instanceof Set ? neutralIds : new Set(neutralIds ?? []);
+      const colors = [];
+      const recent = [];
+      for (const raw of ids ?? []) {
+        const id = String(raw);
+        if (neutral.has(id)) {
+          colors.push(MAP_BLOCK_NEUTRAL);
+          continue;
         }
-        nodes.push({
-          id: pin.id,
-          tags,
-          text: typeof pin.text === 'string' ? pin.text : '',
-          pinnedAt: Number(pin.pinnedAt) || 0,
-          turn: Number(pin.anchor?.turn) || 0,
-          block: typeof pin.anchor?.block === 'string' && pin.anchor.block !== '' ? pin.anchor.block : 'prose',
+        const start = stableHash(id) % MAP_BLOCK_PALETTE.length;
+        let picked = MAP_BLOCK_PALETTE[start];
+        for (let step = 1; step < MAP_BLOCK_PALETTE.length && recent.includes(picked); step += 1) {
+          picked = MAP_BLOCK_PALETTE[(start + step) % MAP_BLOCK_PALETTE.length];
+        }
+        colors.push(picked);
+        recent.push(picked);
+        if (recent.length > 2) recent.shift();
+      }
+      return colors;
+    }
+
+    /** Last path segment of a Windows or POSIX path, without touching the original string. */
+    function mapPathTitle(path) {
+      const text = String(path ?? '').replace(/[\\/]+$/, '');
+      if (text === '') return '';
+      const parts = text.split(/[\\/]/).filter(Boolean);
+      return parts[parts.length - 1] ?? text;
+    }
+
+    function normalizeMapPath(path) {
+      return String(path ?? '').trim().replace(/[\\/]+$/, '');
+    }
+
+    /**
+     * Group pinned conversations into project blocks by the host's Workspaces.
+     *
+     * Workspace membership is authoritative when the host exposes it; otherwise sessions
+     * fall back to their `cwd`, and only sessions the host does not know at all land in
+     * “原会话不在本机”. The pure function takes sanitized rows/workspaces so it can be
+     * tested without React or Cordis.
+     *
+     * Within a block the current conversation stays first (so pagination can never hide
+     * the page the user is reading), then conversations with cross-project summary links,
+     * then the most recently pinned. That keeps the hidden remainder from being the part
+     * that carries the map’s relationships.
+     *
+     * @param input.graph - `buildConversationGraph` result: `{ nodes, edges, oversized }`.
+     * @param input.rows - `{ id, cwd, presence }` for each session (`presence`: present|missing|unknown).
+     * @param input.workspaces - `{ id, title, path, sessionIds }[]`, or null when unavailable.
+     * @param input.currentSessionId - the conversation on screen, kept at the top of its block.
+     * @returns `{ blocks, blocksById, nodeById, conversationBlock, neighbors, blockRelations }`.
+     */
+    function buildProjectBlocks(input) {
+      const graph = input?.graph ?? {};
+      const edges = Array.isArray(graph.edges) ? graph.edges : [];
+      const rawNodes = Array.isArray(graph.nodes) ? graph.nodes : [];
+      const currentSessionId = String(input?.currentSessionId ?? '');
+      const nodeById = new Map();
+      for (const raw of rawNodes) {
+        const id = String(raw?.id ?? '');
+        if (id === '' || nodeById.has(id)) continue;
+        nodeById.set(id, {
+          ...raw,
+          id,
+          title: typeof raw?.title === 'string' ? raw.title.trim() : '',
+          pinCount: Number(raw?.pinCount) || 0,
+          updatedAt: Number(raw?.updatedAt) || 0,
+          current: currentSessionId !== '' && id === currentSessionId,
         });
       }
-      const legend = [];
-      const linkable = new Set();
-      for (const [tag, count] of tagCount) {
-        if (count > frequent) legend.push({ tag, count });
-        else linkable.add(tag);
+      const rowById = new Map();
+      for (const row of Array.isArray(input?.rows) ? input.rows : []) {
+        const id = String(row?.id ?? '');
+        if (id !== '') rowById.set(id, row);
       }
-      legend.sort((left, right) => (left.tag < right.tag ? -1 : left.tag > right.tag ? 1 : 0));
-      const byTag = new Map();
-      for (const node of nodes) {
-        for (const tag of node.tags) {
-          if (!linkable.has(tag)) continue;
-          const list = byTag.get(tag);
-          if (list) list.push(node.id);
-          else byTag.set(tag, [node.id]);
+      const workspaces = Array.isArray(input?.workspaces) ? input.workspaces : null;
+      const descriptors = new Map();
+      const members = new Map();
+      const blockOfNode = new Map();
+      const describe = (id, kind, title, path) => {
+        if (!descriptors.has(id)) descriptors.set(id, { id, kind, title, path });
+        return id;
+      };
+      const add = (blockId, nodeId) => {
+        if (!members.has(blockId)) members.set(blockId, []);
+        members.get(blockId).push(nodeId);
+        blockOfNode.set(nodeId, blockId);
+      };
+
+      if (workspaces) {
+        const workspaceOfSession = new Map();
+        for (const workspace of workspaces) {
+          const workspaceId = String(workspace?.id ?? '');
+          if (workspaceId === '') continue;
+          const blockId = describe(
+            `project:ws:${workspaceId}`,
+            'workspace',
+            String(workspace?.title ?? '').trim() || mapPathTitle(workspace?.path) || '未命名工作区',
+            normalizeMapPath(workspace?.path),
+          );
+          for (const session of Array.isArray(workspace?.sessionIds) ? workspace.sessionIds : []) {
+            const id = String(session);
+            if (nodeById.has(id) && !workspaceOfSession.has(id)) workspaceOfSession.set(id, blockId);
+          }
+        }
+        for (const id of nodeById.keys()) {
+          const claimed = workspaceOfSession.get(id);
+          if (claimed) {
+            add(claimed, id);
+            continue;
+          }
+          if (rowById.get(id)?.presence === 'missing') {
+            add(describe('project:missing', 'missing', '原会话不在本机', ''), id);
+          } else {
+            add(describe('project:ungrouped', 'ungrouped', '未分组', ''), id);
+          }
+        }
+      } else {
+        // No workspace service (older host): cwd is the best project key available.
+        for (const id of nodeById.keys()) {
+          const row = rowById.get(id);
+          if (row?.presence === 'missing') {
+            add(describe('project:missing', 'missing', '原会话不在本机', ''), id);
+            continue;
+          }
+          const cwd = normalizeMapPath(row?.cwd);
+          if (cwd === '') {
+            add(describe('project:ungrouped', 'ungrouped', '未分组', ''), id);
+            continue;
+          }
+          const blockId = `project:cwd:${cwd}`;
+          describe(blockId, 'cwd', mapPathTitle(cwd) || '未分组', cwd);
+          add(blockId, id);
         }
       }
-      const pairs = new Map();
-      for (const [tag, ids] of byTag) {
-        if (ids.length < 2) continue;
-        for (let left = 0; left < ids.length; left += 1) {
-          for (let right = left + 1; right < ids.length; right += 1) {
-            const a = ids[left] < ids[right] ? ids[left] : ids[right];
-            const b = ids[left] < ids[right] ? ids[right] : ids[left];
+
+      // Neighbor maps and block-level aggregate weights, built once.
+      const neighbors = new Map();
+      const blockRelations = new Map();
+      const addWeight = (map, from, to, weight) => {
+        if (!map.has(from)) map.set(from, new Map());
+        const inner = map.get(from);
+        inner.set(to, (inner.get(to) || 0) + weight);
+      };
+      for (const edge of edges) {
+        const a = String(edge?.a ?? '');
+        const b = String(edge?.b ?? '');
+        const weight = Number(edge?.weight);
+        if (!nodeById.has(a) || !nodeById.has(b) || !(weight > 0)) continue;
+        addWeight(neighbors, a, b, weight);
+        addWeight(neighbors, b, a, weight);
+        const blockA = blockOfNode.get(a);
+        const blockB = blockOfNode.get(b);
+        if (blockA && blockB && blockA !== blockB) {
+          addWeight(blockRelations, blockA, blockB, weight);
+          addWeight(blockRelations, blockB, blockA, weight);
+        }
+      }
+
+      const order = [];
+      if (workspaces) {
+        for (const workspace of workspaces) {
+          const id = `project:ws:${String(workspace?.id ?? '')}`;
+          if (members.has(id) && !order.includes(id)) order.push(id);
+        }
+        for (const id of ['project:ungrouped', 'project:missing']) {
+          if (members.has(id) && !order.includes(id)) order.push(id);
+        }
+      } else {
+        const cwdIds = [...descriptors.values()]
+          .filter((descriptor) => descriptor.kind === 'cwd' && members.has(descriptor.id))
+          .sort((left, right) => left.title.localeCompare(right.title, 'zh-Hans-CN') || left.path.localeCompare(right.path))
+          .map((descriptor) => descriptor.id);
+        order.push(...cwdIds);
+        for (const id of ['project:ungrouped', 'project:missing']) {
+          if (members.has(id) && !order.includes(id)) order.push(id);
+        }
+      }
+
+      const blocks = order.map((blockId) => {
+        const descriptor = descriptors.get(blockId);
+        const blockNodes = (members.get(blockId) ?? []).map((id) => nodeById.get(id)).filter(Boolean);
+        const crossWeight = new Map();
+        for (const node of blockNodes) {
+          let sum = 0;
+          for (const [other, weight] of neighbors.get(node.id) ?? []) {
+            if (blockOfNode.get(other) !== blockId) sum += weight;
+          }
+          crossWeight.set(node.id, sum);
+        }
+        blockNodes.sort((left, right) => {
+          if (left.current !== right.current) return left.current ? -1 : 1;
+          const lw = crossWeight.get(left.id) || 0;
+          const rw = crossWeight.get(right.id) || 0;
+          if (lw !== rw) return rw - lw;
+          if (left.updatedAt !== right.updatedAt) return right.updatedAt - left.updatedAt;
+          return left.id.localeCompare(right.id);
+        });
+        return {
+          ...descriptor,
+          conversations: blockNodes,
+          totalPins: blockNodes.reduce((sum, node) => sum + (Number(node.pinCount) || 0), 0),
+        };
+      });
+      const blocksById = new Map(blocks.map((block) => [block.id, block]));
+      const conversationBlock = new Map();
+      for (const [nodeId, blockId] of blockOfNode) conversationBlock.set(nodeId, blockId);
+      return { blocks, blocksById, nodeById, conversationBlock, neighbors, blockRelations };
+    }
+
+    /**
+     * The drill layer's Tag blocks.
+     *
+     * A pin belongs to every tag it carries, so its card appears in each of those blocks;
+     * `copies` keeps the identity (one pin id → its block keys) that hover uses to light
+     * every copy at once. Pins with no tag live in one untagged block, last. Tag-pair
+     * overlap counts replace the old shared-tag edges: the grouping itself already says
+     * “these pins share a tag”, and only the *intersections* need lines (on hover).
+     *
+     * @param pins - `store.list(sessionId)` (order preserved inside each block).
+     * @returns `{ blocks, copies, overlaps, relations, pinById }`.
+     */
+    function buildTagBlocks(pins) {
+      const rawPins = Array.isArray(pins) ? pins : [];
+      const blocks = new Map();
+      const copies = new Map();
+      const pinById = new Map();
+      const ensureBlock = (tag) => {
+        const key = tag === null ? MAP_TAG_UNTAGGED : `tag:${tag}`;
+        if (!blocks.has(key)) {
+          blocks.set(key, {
+            id: key,
+            tag,
+            label: tag === null ? '未打标签' : `#${tag}`,
+            pinIds: [],
+          });
+        }
+        return blocks.get(key);
+      };
+      for (const pin of rawPins) {
+        const id = typeof pin?.id === 'string' ? pin.id : '';
+        if (id === '' || pinById.has(id)) continue;
+        pinById.set(id, pin);
+        const tags = [];
+        const seen = new Set();
+        for (const raw of Array.isArray(pin.tags) ? pin.tags : []) {
+          const tag = normalizeTag(raw);
+          if (tag === '' || seen.has(tag)) continue;
+          seen.add(tag);
+          tags.push(tag);
+        }
+        const keys = [];
+        if (tags.length === 0) {
+          keys.push(ensureBlock(null).id);
+        } else {
+          for (const tag of tags) keys.push(ensureBlock(tag).id);
+        }
+        for (const key of keys) blocks.get(key).pinIds.push(id);
+        copies.set(id, keys);
+      }
+      const ordered = [...blocks.values()].sort((left, right) => {
+        if (left.tag === null) return 1;
+        if (right.tag === null) return -1;
+        return right.pinIds.length - left.pinIds.length || left.tag.localeCompare(right.tag, 'zh-Hans-CN');
+      });
+      const pairMap = new Map();
+      for (const keys of copies.values()) {
+        if (keys.length < 2) continue;
+        for (let left = 0; left < keys.length; left += 1) {
+          for (let right = left + 1; right < keys.length; right += 1) {
+            const a = keys[left] < keys[right] ? keys[left] : keys[right];
+            const b = keys[left] < keys[right] ? keys[right] : keys[left];
             const key = `${a}\u0000${b}`;
-            const edge = pairs.get(key);
-            if (edge) edge.tags.push(tag);
-            else pairs.set(key, { a, tags: [tag], b });
+            pairMap.set(key, (pairMap.get(key) || 0) + 1);
           }
         }
       }
-      const edges = [...pairs.values()].sort((left, right) =>
-        left.a !== right.a ? (left.a < right.a ? -1 : 1) : left.b < right.b ? -1 : left.b > right.b ? 1 : 0,
-      );
-      for (const edge of edges) edge.tags.sort();
-      return { nodes, edges, legend };
+      const overlaps = [];
+      const relations = new Map();
+      for (const [key, count] of pairMap) {
+        const separator = key.indexOf('\u0000');
+        const a = key.slice(0, separator);
+        const b = key.slice(separator + 1);
+        overlaps.push({ a, b, count });
+        if (!relations.has(a)) relations.set(a, new Map());
+        if (!relations.has(b)) relations.set(b, new Map());
+        relations.get(a).set(b, count);
+        relations.get(b).set(a, count);
+      }
+      overlaps.sort((left, right) => (
+        left.a !== right.a ? (left.a < right.a ? -1 : 1) : left.b !== right.b ? (left.b < right.b ? -1 : 1) : 0
+      ));
+      return { blocks: ordered, copies, overlaps, relations, pinById };
+    }
+
+    /** Read the host Workspace rows, or null when this host has no workspace service. */
+    function readWorkspaceBlocks(context) {
+      try {
+        const service = context?.get?.('workspaces') ?? null;
+        const snapshot = service?.list?.getSnapshot?.() ?? null;
+        if (!snapshot || !Array.isArray(snapshot.items)) return null;
+        // Workspace follow is still loading: cwd fallback is better than flashing every
+        // session into “未分组” for a frame.
+        if (snapshot.phase && snapshot.phase !== 'ready' && snapshot.items.length === 0) return null;
+        return snapshot.items
+          .map((row) => ({
+            id: String(row?.workspaceId ?? ''),
+            title: typeof row?.title === 'string' ? row.title.trim() : '',
+            path: typeof row?.path === 'string' ? row.path : '',
+            sessionIds: Array.isArray(row?.sessionIds) ? row.sessionIds.map(String) : [],
+          }))
+          .filter((row) => row.id !== '');
+      } catch (error) {
+        console.warn('[dsh-pins] 读取工作区列表失败', error);
+        return null;
+      }
+    }
+
+    /** The session row's cwd from the host list snapshot; empty when unavailable. */
+    function readSessionCwd(context, sessionId) {
+      try {
+        const row = context?.get?.('sessions')?.list?.getSnapshot?.()?.byId?.[sessionId];
+        return typeof row?.cwd === 'string' ? row.cwd : '';
+      } catch {
+        return '';
+      }
     }
 
     /**
@@ -9214,127 +9602,63 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     }
 
     /**
-     * Push a dragged card out of its neighbours.
+     * Push a dragged block out of the blocks it was dropped on.
      *
-     * The map promises that no two cards overlap: free dragging plus "the layout will sort it out"
-     * is how a graph turns into a pile. Separation moves along the axis with the smaller overlap,
-     * to whichever adjacent slot has room, for a bounded number of rounds; when no position without
-     * an overlap is found the caller keeps the previous position instead of accepting one.
+     * This is the block-map version of the old card rule (“no two cards overlap”). Blocks have
+     * different heights, so both boxes come from the caller instead of a fixed card size.
+     * Separation moves along the axis with the smaller overlap, toward the nearer clear side,
+     * for a bounded number of rounds; the final check is an exact box-overlap test, so the gap
+     * is breathing room, not the correctness condition. When no clear spot is found the caller
+     * keeps the previous committed offset rather than accepting an overlap.
      *
-     * @param candidate - where the pointer left the card.
-     * @param box - the card size.
-     * @param obstacles - the other cards (and the fixed centre, in the drilled view).
-     * @returns a non-overlapping position, or null when there is no room.
+     * @param candidate - dropped top-left in world coordinates.
+     * @param box - dragged block `{ width, height }`.
+     * @param obstacles - other blocks `{ x, y, width, height }` at their committed positions.
+     * @param options - `{ gap, rounds }`; defaults are 16px and 24 rounds.
+     * @returns `{ x, y }` with no overlap, or null when there is no clear position.
      */
-    function settleCardPosition(candidate, box, obstacles, options) {
-      const gap = Number.isFinite(options?.gap) ? options.gap : 12;
-      const rounds = Number.isFinite(options?.rounds) ? options.rounds : 12;
-      // No boundary clamp: dragging down and dragging up must be the same gesture. The clamp to
-      // `>= 0` used to make up/left stop at the grid's edge while down/right stayed free, which
-      // read as "this direction is broken". Cards outside the initial viewport are recoverable
-      // with 「整理」 and 「适应窗口」, both of which compute the union of base + offsets.
+    function settleBlockPosition(candidate, box, obstacles, options) {
+      const gap = Number.isFinite(options?.gap) ? options.gap : 16;
+      const rounds = Number.isFinite(options?.rounds) ? options.rounds : 24;
+      const width = Math.max(0, Number(box?.width) || 0);
+      const height = Math.max(0, Number(box?.height) || 0);
       let x = Number(candidate?.x) || 0;
       let y = Number(candidate?.y) || 0;
-      const list = Array.isArray(obstacles) ? obstacles : [];
+      const list = (Array.isArray(obstacles) ? obstacles : [])
+        .map((other) => ({
+          x: Number(other?.x) || 0,
+          y: Number(other?.y) || 0,
+          width: Math.max(0, Number(other?.width) || 0),
+          height: Math.max(0, Number(other?.height) || 0),
+        }))
+        .filter((other) => other.width > 0 && other.height > 0);
       for (let round = 0; round < rounds; round += 1) {
         let moved = false;
         for (const other of list) {
-          const overlapX = Math.min(x + box.width + gap, other.x + other.width + gap) - Math.max(x, other.x);
-          const overlapY = Math.min(y + box.height + gap, other.y + other.height + gap) - Math.max(y, other.y);
+          const overlapX = Math.min(x + width + gap, other.x + other.width + gap) - Math.max(x, other.x);
+          const overlapY = Math.min(y + height + gap, other.y + other.height + gap) - Math.max(y, other.y);
           if (overlapX <= 0 || overlapY <= 0) continue;
           if (overlapX < overlapY) {
-            const choices = [other.x - box.width - gap, other.x + other.width + gap];
-            x = choices.sort((left, right) => Math.abs(left - x) - Math.abs(right - x))[0];
+            const before = other.x - width - gap;
+            const after = other.x + other.width + gap;
+            x = Math.abs(before - x) <= Math.abs(after - x) ? before : after;
           } else {
-            const choices = [other.y - box.height - gap, other.y + other.height + gap];
-            y = choices.sort((left, right) => Math.abs(left - y) - Math.abs(right - y))[0];
+            const before = other.y - height - gap;
+            const after = other.y + other.height + gap;
+            y = Math.abs(before - y) <= Math.abs(after - y) ? before : after;
           }
           moved = true;
         }
         if (!moved) break;
       }
-      for (const other of list) {
-        const overlapX = Math.min(x + box.width, other.x + other.width) - Math.max(x, other.x);
-        const overlapY = Math.min(y + box.height, other.y + other.height) - Math.max(y, other.y);
-        if (overlapX > 0 && overlapY > 0) return null;
-      }
-      return { x, y };
+      const overlaps = list.some((other) => {
+        const overlapX = Math.min(x + width, other.x + other.width) - Math.max(x, other.x);
+        const overlapY = Math.min(y + height, other.y + other.height) - Math.max(y, other.y);
+        return overlapX > 0 && overlapY > 0;
+      });
+      return overlaps ? null : { x, y };
     }
 
-    /**
-     * Deterministic layout for the conversation map: a grid, in the order the caller passes.
-     *
-     * Never a force simulation. With as few edges as this data produces, a physics layout would
-     * still push the cards apart and draw a shape that looks like structure the map does not have.
-     */
-    function layoutConversationMap(nodes) {
-      const columns = 4;
-      const cell = { width: 220, height: 104 };
-      const box = { width: 184, height: 64 };
-      const margin = 24;
-      const positions = new Map();
-      for (let index = 0; index < nodes.length; index += 1) {
-        positions.set(nodes[index].id, {
-          x: margin + (index % columns) * cell.width,
-          y: margin + Math.floor(index / columns) * cell.height,
-        });
-      }
-      const rows = Math.max(1, Math.ceil(nodes.length / columns));
-      return {
-        positions,
-        box,
-        width: margin * 2 + columns * cell.width,
-        height: margin * 2 + rows * cell.height,
-      };
-    }
-
-    /**
-     * Deterministic ring layout for one conversation's passages: the conversation in the middle,
-     * its pins around it in store order. No simulation, so the same pins always land in the same
-     * place and the map does not re-shuffle itself after every edit.
-     */
-    function layoutPinRing(pins) {
-      const box = { width: 168, height: 56 };
-      const centerBox = { width: 204, height: 84 };
-      const margin = 48;
-      const count = Math.max(1, pins.length);
-      // Radius from circumference: every card needs its width plus a gap on the ring, or sixteen
-      // passages pile on top of each other. Pan and zoom handle the resulting world size.
-      const radius = Math.max(230, Math.ceil((count * (box.width + 28)) / (Math.PI * 2)) + 24);
-      const cx = margin + centerBox.width / 2 + radius;
-      const cy = margin + centerBox.height / 2 + radius;
-      const positions = new Map();
-      for (let index = 0; index < pins.length; index += 1) {
-        const angle = (Math.PI * 2 * index) / count - Math.PI / 2;
-        positions.set(pins[index].id, {
-          x: cx + Math.cos(angle) * radius - box.width / 2,
-          y: cy + Math.sin(angle) * radius - box.height / 2,
-        });
-      }
-      return {
-        positions,
-        box,
-        center: { x: cx - centerBox.width / 2, y: cy - centerBox.height / 2, width: centerBox.width, height: centerBox.height },
-        width: cx * 2,
-        height: cy * 2,
-        cx,
-        cy,
-      };
-    }
-
-    /**
-     * The map view: conversations first, then one conversation's passages.
-     *
-     * Level one is coarse on purpose — a node is a conversation, and an edge exists only when one
-     * summary cites passages from both sides. No relation, no line: a map that drew "probably
-     * related" would be telling a story the data does not support.
-     *
-     * Clicking a conversation drills into it without leaving the map; the conversation card in
-     * the middle of the drilled view opens the conversation itself, and a passage card jumps to
-     * that passage. Both go through the host's navigation instead of guessing where to scroll:
-     * `uiWorkspace.openSession` selects the Session, `uiConversation.binding(id).activate('chat')`
-     * brings its chat view back, and `jumpToPin` finds the passage once its row is mounted.
-     */
     /** Set when a cross-Session jump is waiting for the view slot to re-render for its target. */
     let pendingChatTarget = '';
 
@@ -9426,6 +9750,129 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       window.requestAnimationFrame(step);
     }
 
+    const MAP_HOVER_DELAY = 160;
+    const MAP_HOVER_CLEAR_DELAY = 200;
+    const MAP_SVG_NS = 'http://www.w3.org/2000/svg';
+
+    const mapFocusKey = (focus) => (focus ? JSON.stringify([focus.kind, focus.id, focus.tag ?? '']) : '');
+    const sameMapFocus = (left, right) => mapFocusKey(left) === mapFocusKey(right);
+
+    /** Attributes a hoverable element (or a pin badge) carries for event delegation. */
+    function mapFocusAttrs(prefix, focus) {
+      const attrs = {
+        [`data-map-${prefix}-kind`]: focus.kind,
+        [`data-map-${prefix}-id`]: focus.id,
+      };
+      if (focus.tag !== undefined) attrs[`data-map-${prefix}-tag`] = focus.tag;
+      return attrs;
+    }
+
+    function mapReadFocus(element, prefix) {
+      if (!element || typeof element.getAttribute !== 'function') return null;
+      const kind = element.getAttribute(`data-map-${prefix}-kind`);
+      const id = element.getAttribute(`data-map-${prefix}-id`);
+      if (kind === null || id === null) return null;
+      const focus = { kind, id };
+      const tag = element.getAttribute(`data-map-${prefix}-tag`);
+      if (tag !== null) focus.tag = tag;
+      return focus;
+    }
+
+    function mapBoundaryPoint(rect, target) {
+      const cx = rect.x + rect.w / 2;
+      const cy = rect.y + rect.h / 2;
+      const dx = target.x - cx;
+      const dy = target.y - cy;
+      if (!dx && !dy) return { x: cx, y: cy };
+      const sx = dx === 0 ? Infinity : (rect.w / 2) / Math.abs(dx);
+      const sy = dy === 0 ? Infinity : (rect.h / 2) / Math.abs(dy);
+      const s = Math.min(sx, sy);
+      return { x: cx + dx * s, y: cy + dy * s };
+    }
+
+    /** DOM rect in world coordinates (independent of the current pan/zoom transform). */
+    function mapLocalRect(element, worldRect, scale) {
+      if (!element || !worldRect) return null;
+      const rect = element.getBoundingClientRect();
+      if (!rect || (rect.width === 0 && rect.height === 0)) return null;
+      const k = scale || 1;
+      return {
+        x: (rect.left - worldRect.left) / k,
+        y: (rect.top - worldRect.top) / k,
+        w: rect.width / k,
+        h: rect.height / k,
+      };
+    }
+
+    function mapClientCenter(element) {
+      const rect = element?.getBoundingClientRect?.();
+      return rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null;
+    }
+
+    function mapReducedMotion() {
+      try {
+        return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
+      } catch {
+        return false;
+      }
+    }
+
+    /**
+     * Draw one map edge (path, optional endpoint dot, optional label) into the SVG layer.
+     * The line layer sits above blocks in z-order so hover lines inside a block stay visible
+     * even though each block paints its own opaque surface.
+     */
+    function mapDrawEdge(svg, aRect, bRect, options) {
+      if (!svg || !aRect || !bRect) return;
+      const aCenter = { x: aRect.x + aRect.w / 2, y: aRect.y + aRect.h / 2 };
+      const bCenter = { x: bRect.x + bRect.w / 2, y: bRect.y + bRect.h / 2 };
+      const a = mapBoundaryPoint(aRect, bCenter);
+      const b = mapBoundaryPoint(bRect, aCenter);
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const length = Math.hypot(dx, dy) || 1;
+      const bend = Math.min(30, length * 0.1) * (length > 90 ? 1 : 0.25);
+      const mx = (a.x + b.x) / 2 + (-dy / length) * bend;
+      const my = (a.y + b.y) / 2 + (dx / length) * bend;
+      const path = document.createElementNS(MAP_SVG_NS, 'path');
+      path.setAttribute('d', `M ${a.x.toFixed(2)} ${a.y.toFixed(2)} Q ${mx.toFixed(2)} ${my.toFixed(2)} ${b.x.toFixed(2)} ${b.y.toFixed(2)}`);
+      path.setAttribute('class', `dsh-pins-map-edge ${options?.cls || 'base'}`);
+      path.style.strokeWidth = String(options?.width || 1.4);
+      if (options?.color) path.style.stroke = options.color;
+      svg.appendChild(path);
+      if (options?.dot) {
+        const dot = document.createElementNS(MAP_SVG_NS, 'circle');
+        dot.setAttribute('class', 'dsh-pins-map-edge-dot');
+        dot.setAttribute('cx', b.x.toFixed(2));
+        dot.setAttribute('cy', b.y.toFixed(2));
+        dot.setAttribute('r', '2.8');
+        if (options?.color) dot.style.stroke = options.color;
+        svg.appendChild(dot);
+      }
+      if (options?.label) {
+        const lx = (a.x + 2 * mx + b.x) / 4;
+        const ly = (a.y + 2 * my + b.y) / 4 - 7;
+        const text = document.createElementNS(MAP_SVG_NS, 'text');
+        text.setAttribute('class', 'dsh-pins-map-edge-label');
+        text.setAttribute('x', lx.toFixed(2));
+        text.setAttribute('y', ly.toFixed(2));
+        text.setAttribute('text-anchor', 'middle');
+        text.textContent = options.label;
+        svg.appendChild(text);
+      }
+    }
+
+    /**
+     * The fragment map: project blocks on the global layer, Tag blocks after drilling in.
+     *
+     * The React tree only describes structure. Hover focus, pinned focus, edge drawing, block
+     * drag, pan/zoom and fit are imperative: pointer movement must not re-render every card,
+     * and panning must not put a React commit on every frame. Data changes (a pin added, a
+     * summary saved, a Workspace renamed) are the only things that rebuild the map.
+     *
+     * The map is read-only with respect to user data: drag offsets, block folds and page
+     * positions are memory-only and never touch localStorage.
+     */
     function PinsMapView(props) {
       const { sessionId, context, openView } = props ?? {};
       const [revision, setRevision] = React.useState(0);
@@ -9439,234 +9886,660 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         };
       }, []);
       React.useEffect(() => {
-        // Renaming a conversation changes the host's catalogue, not our pin store; follow the
-        // list too, or the map keeps the label it was built with.
-        let off = null;
+        const offs = [];
         try {
           const list = context?.get?.('sessions')?.list;
-          if (list && typeof list.subscribe === 'function') off = list.subscribe(() => setRevision((value) => value + 1));
+          if (list && typeof list.subscribe === 'function') offs.push(list.subscribe(() => setRevision((value) => value + 1)));
         } catch (error) {
           console.warn('[dsh-pins] 订阅会话列表失败', error);
         }
+        try {
+          const list = context?.get?.('workspaces')?.list;
+          if (list && typeof list.subscribe === 'function') offs.push(list.subscribe(() => setRevision((value) => value + 1)));
+        } catch (error) {
+          console.warn('[dsh-pins] 订阅工作区列表失败', error);
+        }
         return () => {
-          if (typeof off === 'function') off();
+          for (const off of offs) {
+            try {
+              if (typeof off === 'function') off();
+            } catch {
+              /* unsubscribing is best-effort */
+            }
+          }
         };
       }, [context]);
+
       const [focus, setFocus] = React.useState(null);
-      const [view, setView] = React.useState({ k: 1, x: 0, y: 0 });
-      const [dragging, setDragging] = React.useState(false);
-      const [hovered, setHovered] = React.useState(null);
-      // Offsets are deliberately in memory only: where a card was dropped is not a fact worth
-      // persisting, and the default grid is what the next visit should start from.
-      const [offsets, setOffsets] = React.useState({});
-      // Which card is being dragged, for its CSS class only. The position itself is written
-      // straight to the DOM: a pointermove must never become a React render.
-      const [movingId, setMovingId] = React.useState(null);
-      // Shown while the click is being carried out: switching views and finding the row takes a
-      // moment, and "nothing happens, then the map vanishes" reads as a glitch.
+      const [lineMode, setLineMode] = React.useState('off');
+      const [shown, setShown] = React.useState(() => ({ projects: {}, tags: {} }));
+      const [folded, setFolded] = React.useState(() => ({ projects: new Set(), tags: new Set() }));
+      const [pinned, setPinned] = React.useState(null);
       const [pending, setPending] = React.useState(false);
-      const movingRef = React.useRef(null);
-      // The committed position of a card whose drop animation was cut short: React state has not
-      // caught up yet, and collision checks must see where the card really is.
-      const pendingPosRef = React.useRef(null);
-      const worldRef = React.useRef(null);
-      const panRef = React.useRef(null);
-      const suppressClickRef = React.useRef(false);
       const [size, setSize] = React.useState({ width: 0, height: 0 });
+
       const bodyRef = React.useRef(null);
-      // (pan state lives in panRef; the declaration above keeps its name stable)
+      const worldRef = React.useRef(null);
+      const blocksHostRef = React.useRef(null);
+      const edgeRef = React.useRef(null);
+      const popRef = React.useRef(null);
+      const viewRef = React.useRef({ k: 1, x: 0, y: 0 });
+      const offsetsRef = React.useRef(new Map());
+      const domRef = React.useRef({ blocks: new Map(), convCards: new Map(), pinCards: new Map(), colors: new Map() });
+      const hoverRef = React.useRef(null);
+      const pendingHoverRef = React.useRef(null);
+      const hoverTimerRef = React.useRef(0);
+      const hoverClearTimerRef = React.useRef(0);
+      const pinnedRef = React.useRef(null);
+      pinnedRef.current = pinned;
+      const dragRef = React.useRef(null);
+      const suppressHeaderClickRef = React.useRef(false);
+      const fittedForRef = React.useRef(undefined);
+      const apiRef = React.useRef(null);
+      const gestureCleanupRef = React.useRef(null);
+
       const sessions = React.useMemo(() => store.sessions(), [revision]);
-      const mapGraph = React.useMemo(() => {
-        const rows = sessions.map(([id, entry, updatedAt]) => ({
-          id,
-          // The live title first: a conversation renamed after its pins were filed still shows
-          // the old name if the stored snapshot is trusted, which is how "未命名对话" stuck.
+      const workspaces = React.useMemo(() => readWorkspaceBlocks(context), [context, revision]);
+      const projectModel = React.useMemo(() => {
+        const rows = sessions.map(([id, entry]) => ({
+          id: String(id),
           title: readSessionTitle(context, id) || (typeof entry?.title === 'string' ? entry.title : ''),
           pins: entry?.pins,
-          updatedAt: Number(updatedAt) || Number(entry?.updatedAt) || 0,
+          updatedAt: Number(entry?.updatedAt) || 0,
+          cwd: readSessionCwd(context, id),
+          presence: sessionPresence(context, id),
         }));
-        return buildConversationGraph(summaryStore.items(), rows);
-      }, [sessions]);
-      const focusPins = React.useMemo(() => (focus === null ? [] : store.list(focus)), [focus, revision]);
-      const pinGraph = React.useMemo(() => (focus === null ? null : buildSessionPinGraph(focusPins)), [focusPins, focus]);
-      const focusTitle = focus === null ? '' : readSessionTitle(context, focus) || '这个对话';
-      const MAX_NODES = 40;
-      const MAX_PINS = 60;
-      const mapNodes = mapGraph.nodes.slice(0, MAX_NODES);
-      const hiddenNodes = mapGraph.nodes.length - mapNodes.length;
-      const mapLayout = layoutConversationMap(mapNodes);
-      const pinNodes = pinGraph ? pinGraph.nodes.slice(0, MAX_PINS) : [];
-      const hiddenPins = pinGraph ? pinGraph.nodes.length - pinNodes.length : 0;
-      const pinLayout = pinGraph ? layoutPinRing(pinNodes) : null;
-      const pinById = React.useMemo(() => new Map(focusPins.map((pin) => [pin.id, pin])), [focusPins]);
-      // Hover tracing: everything connected to the card under the pointer stays lit, the rest dims.
-      // With tags as edges a single passage can have several neighbours, and the map only reads as
-      // a structure while the unrelated cards get out of the way.
-      const neighbors = React.useMemo(() => {
-        if (!hovered) return null;
-        const edges = pinGraph ? pinGraph.edges : mapGraph.edges;
-        const set = new Set();
-        for (const edge of edges) {
-          if (edge.a === hovered) set.add(edge.b);
-          else if (edge.b === hovered) set.add(edge.a);
-        }
-        return set;
-      }, [hovered, pinGraph, mapGraph]);
-      const dimmed = (id) => Boolean(neighbors) && id !== hovered && !neighbors.has(id);
-      const edgeClass = (edge) => {
-        if (!neighbors) return 'dsh-pins-map-edge';
-        const lit = edge.a === hovered || edge.b === hovered;
-        return lit ? 'dsh-pins-map-edge is-lit' : 'dsh-pins-map-edge is-dim';
-      };
-      const layerLayout = () => (pinGraph ? pinLayout : mapLayout);
-      const layerNodes = pinGraph ? pinNodes : mapNodes;
-      const layerBox = (pinGraph ? pinLayout?.box : mapLayout.box) ?? null;
-      const positionOf = (id) => {
-        const base = layerLayout()?.positions?.get(id) ?? null;
-        if (!base) return null;
-        const pending = pendingPosRef.current;
-        if (pending && pending.id === id) return { x: pending.x, y: pending.y };
-        const offset = offsets[id];
-        return offset ? { x: base.x + offset.x, y: base.y + offset.y } : base;
-      };
-      /** The union of the deterministic layout and every committed offset, plus the centre card. */
-      const worldBounds = () => {
-        const world = layerLayout();
-        const box = world?.box;
-        if (!world || !box) return null;
-        let minX = 0;
-        let minY = 0;
-        let maxX = world.width;
-        let maxY = world.height;
-        for (const node of layerNodes) {
-          const position = positionOf(node.id);
-          if (!position) continue;
-          if (position.x < minX) minX = position.x;
-          if (position.y < minY) minY = position.y;
-          if (position.x + box.width > maxX) maxX = position.x + box.width;
-          if (position.y + box.height > maxY) maxY = position.y + box.height;
-        }
-        if (pinGraph && pinLayout) {
-          const center = pinLayout.center;
-          if (center.x < minX) minX = center.x;
-          if (center.y < minY) minY = center.y;
-          if (center.x + center.width > maxX) maxX = center.x + center.width;
-          if (center.y + center.height > maxY) maxY = center.y + center.height;
-        }
-        return { minX, minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) };
-      };
-      const fitView = () => {
-        if (size.width <= 0 || size.height <= 0) return;
-        flushSettle();
-        const bounds = worldBounds();
-        if (!bounds) return;
-        const k = Math.max(0.35, Math.min(1, (size.width - 32) / bounds.width, (size.height - 32) / bounds.height));
-        setView({
-          k,
-          x: (size.width - bounds.width * k) / 2 - bounds.minX * k,
-          y: (size.height - bounds.height * k) / 2 - bounds.minY * k,
+        const graph = buildConversationGraph(summaryStore.items(), rows);
+        const built = buildProjectBlocks({
+          graph,
+          rows: rows.map(({ id, cwd, presence }) => ({ id, cwd, presence })),
+          workspaces,
+          currentSessionId: sessionId,
         });
+        const colors = assignBlockColors(built.blocks.map((block) => block.id), new Set(['project:missing']));
+        const blocks = built.blocks.map((block, index) => ({ ...block, color: colors[index] }));
+        return {
+          graph,
+          blocks,
+          blocksById: new Map(blocks.map((block) => [block.id, block])),
+          nodeById: built.nodeById,
+          conversationBlock: built.conversationBlock,
+          neighbors: built.neighbors,
+          blockRelations: built.blockRelations,
+        };
+      }, [sessions, workspaces, context, sessionId]);
+      const focusPins = React.useMemo(() => (focus === null ? [] : store.list(focus)), [focus, revision]);
+      const tagModel = React.useMemo(() => {
+        if (focus === null) return null;
+        const built = buildTagBlocks(focusPins);
+        const colors = assignBlockColors(built.blocks.map((block) => block.id), new Set([MAP_TAG_UNTAGGED]));
+        const blocks = built.blocks.map((block, index) => ({ ...block, color: colors[index] }));
+        return {
+          ...built,
+          blocks,
+          blocksById: new Map(blocks.map((block) => [block.id, block])),
+        };
+      }, [focus, focusPins]);
+
+      const mode = focus === null ? 'projects' : 'tags';
+      const layerKey = focus === null ? 'projects' : `tags:${focus}`;
+      const pageSize = mode === 'projects' ? MAP_PAGE_PROJECTS : MAP_PAGE_TAGS;
+      const layerBlocks = focus === null ? projectModel.blocks : (tagModel?.blocks ?? []);
+      const focusTitle = focus === null ? '' : (readSessionTitle(context, focus) || projectModel.nodeById.get(focus)?.title || '这个对话');
+      const layerBlockById = (blockId) => (focus === null ? projectModel.blocksById.get(blockId) : tagModel?.blocksById.get(blockId));
+      const offsetKeyFor = (blockId) => `${layerKey}|${blockId}`;
+      const blockTotal = (blockId) => {
+        const block = layerBlockById(blockId);
+        if (!block) return 0;
+        return mode === 'projects' ? block.conversations.length : block.pinIds.length;
       };
-      /** One card's position, written straight to the DOM during a gesture. */
-      const writeCardAt = (element, x, y) => {
-        if (element) element.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      const shownFor = (blockId) => {
+        const total = blockTotal(blockId);
+        return Math.min(total, shown[mode]?.[blockId] ?? pageSize);
       };
-      /** Move the edges that touch the dragged card, without a React render. */
-      const paintGestureLines = (state) => {
-        const box = state.box;
-        if (!box) return;
-        const cx = box.width / 2;
-        const cy = box.height / 2;
-        for (const line of state.affectedLines) {
-          const a = state.visual.get(line.a) ?? state.byId.get(line.a);
-          const b = state.visual.get(line.b) ?? state.byId.get(line.b);
-          if (!a || !b) continue;
-          line.el.setAttribute('x1', String(a.x + cx));
-          line.el.setAttribute('y1', String(a.y + cy));
-          line.el.setAttribute('x2', String(b.x + cx));
-          line.el.setAttribute('y2', String(b.y + cy));
+
+      function focusExists(target) {
+        if (!target) return false;
+        const current = domRef.current;
+        if (target.kind === 'conversation') return current.convCards.has(target.id);
+        if (target.kind === 'project' || target.kind === 'tag') return current.blocks.has(target.id);
+        if (target.kind === 'pin') return Boolean(current.pinCards.get(target.id)?.get(target.tag));
+        return false;
+      }
+
+      function applyView() {
+        const element = worldRef.current;
+        if (!element) return;
+        const current = viewRef.current;
+        element.style.transform = `translate(${current.x}px, ${current.y}px) scale(${current.k})`;
+      }
+
+      function applyOffsets() {
+        if (dragRef.current) return;
+        const host = blocksHostRef.current;
+        if (!host) return;
+        for (const element of host.querySelectorAll('[data-map-block]')) {
+          const id = element.getAttribute('data-map-block');
+          const offset = offsetsRef.current.get(offsetKeyFor(id));
+          element.style.transform = offset ? `translate(${offset.x}px, ${offset.y}px)` : '';
         }
-      };
-      const paintGesture = () => {
-        const state = movingRef.current;
-        if (!state) return;
-        state.visual = new Map();
-        writeCardAt(state.el, state.x, state.y);
-        state.visual.set(state.id, { x: state.x, y: state.y });
-        // Neighbours are pulled a little towards the drag, purely on screen.
-        const dragDistance = Math.hypot(state.x - state.origin.x, state.y - state.origin.y);
-        for (const neighbor of state.neighbors) {
-          const base = state.byId.get(neighbor.id);
-          if (!base) continue;
-          const shift = neighborDisplacement(neighbor.dirX, neighbor.dirY, {
-            dragDistance,
-            scale: state.neighborScale,
+      }
+
+      /**
+       * Fold/expand and page expansion change a block's height; an old drop offset that
+       * was clear yesterday can then sit on a neighbour. Re-run the same drop rule for
+       * existing offsets against the current layout (DOM order wins; blocks without an
+       * offset never move). No offsets means no work on ordinary renders.
+       */
+      function settleOffsetsAfterLayout() {
+        const host = blocksHostRef.current;
+        if (!host) return;
+        const elements = [...host.querySelectorAll('[data-map-block]')];
+        if (elements.length < 2) return;
+        const boxes = elements.map((element) => ({
+          element,
+          id: element.getAttribute('data-map-block'),
+          x: element.offsetLeft,
+          y: element.offsetTop,
+          width: element.offsetWidth,
+          height: element.offsetHeight,
+        }));
+        for (const box of boxes) {
+          const committed = offsetsRef.current.get(offsetKeyFor(box.id));
+          if (!committed || (Math.abs(committed.x) < 0.01 && Math.abs(committed.y) < 0.01)) continue;
+          const obstacles = [];
+          for (const other of boxes) {
+            if (other === box) continue;
+            const otherOffset = offsetsRef.current.get(offsetKeyFor(other.id)) || { x: 0, y: 0 };
+            obstacles.push({
+              x: other.x + otherOffset.x,
+              y: other.y + otherOffset.y,
+              width: other.width,
+              height: other.height,
+            });
+          }
+          const settled = settleBlockPosition(
+            { x: box.x + committed.x, y: box.y + committed.y },
+            { width: box.width, height: box.height },
+            obstacles,
+          );
+          if (settled) {
+            const next = { x: settled.x - box.x, y: settled.y - box.y };
+            if (Math.abs(next.x - committed.x) > 0.5 || Math.abs(next.y - committed.y) > 0.5) {
+              offsetsRef.current.set(offsetKeyFor(box.id), next);
+            }
+          } else {
+            const fallback = settleBlockPosition(
+              { x: box.x, y: box.y },
+              { width: box.width, height: box.height },
+              obstacles,
+            );
+            if (fallback) offsetsRef.current.set(offsetKeyFor(box.id), { x: fallback.x - box.x, y: fallback.y - box.y });
+          }
+        }
+      }
+
+      function clearHoverTimers() {
+        window.clearTimeout(hoverTimerRef.current);
+        window.clearTimeout(hoverClearTimerRef.current);
+        hoverTimerRef.current = 0;
+        hoverClearTimerRef.current = 0;
+        pendingHoverRef.current = null;
+      }
+
+      function scheduleHoverClear(target) {
+        window.clearTimeout(hoverClearTimerRef.current);
+        hoverClearTimerRef.current = window.setTimeout(() => {
+          hoverClearTimerRef.current = 0;
+          const current = hoverRef.current;
+          if (current && sameMapFocus(current, target)) {
+            hoverRef.current = null;
+            apiRef.current?.refreshOverlay();
+          }
+        }, MAP_HOVER_CLEAR_DELAY);
+      }
+
+      function hidePopover() {
+        popRef.current?.classList.remove('is-show');
+      }
+
+      function setBridgeFocus(element, target) {
+        if (!element || !target) return;
+        element.setAttribute('data-map-hover-kind', target.kind);
+        element.setAttribute('data-map-hover-id', target.id);
+        if (target.tag !== undefined) element.setAttribute('data-map-hover-tag', target.tag);
+        else element.removeAttribute('data-map-hover-tag');
+      }
+
+      function clearBridgeFocus(element) {
+        element?.removeAttribute('data-map-hover-kind');
+        element?.removeAttribute('data-map-hover-id');
+        element?.removeAttribute('data-map-hover-tag');
+      }
+
+      function clearOverlayDom() {
+        const host = blocksHostRef.current;
+        const edge = edgeRef.current;
+        host?.classList.remove('has-active');
+        edge?.classList.remove('has-active');
+        if (edge) edge.innerHTML = '';
+        if (!host) return;
+        for (const element of host.querySelectorAll('.dsh-pins-map-conv-card, .dsh-pins-map-pin-card, .dsh-pins-map-block')) {
+          element.classList.remove('is-dim', 'is-lit', 'is-source', 'is-related');
+        }
+        for (const element of host.querySelectorAll('[data-map-pin-kind]')) {
+          element.classList.remove('is-pinned');
+          element.setAttribute('aria-pressed', 'false');
+        }
+        for (const element of host.querySelectorAll('.dsh-pins-map-port')) {
+          element.hidden = true;
+          element.textContent = '';
+          element.removeAttribute('title');
+          clearBridgeFocus(element);
+        }
+        for (const element of host.querySelectorAll('.dsh-pins-map-load-more')) {
+          element.classList.remove('is-port');
+          element.removeAttribute('title');
+          clearBridgeFocus(element);
+          const label = element.querySelector('.dsh-pins-map-load-port');
+          if (label) {
+            label.hidden = true;
+            label.textContent = '';
+          }
+        }
+      }
+
+      function showHiddenEndpoint(blockId, sourceFocus, options) {
+        const blockEl = domRef.current.blocks.get(blockId);
+        if (!blockEl) return null;
+        const loadMore = blockEl.classList.contains('is-folded') ? null : blockEl.querySelector('.dsh-pins-map-load-more');
+        if (loadMore) {
+          loadMore.classList.add('is-port');
+          loadMore.title = options.title;
+          setBridgeFocus(loadMore, sourceFocus);
+          const label = loadMore.querySelector('.dsh-pins-map-load-port');
+          if (label) {
+            label.hidden = false;
+            label.textContent = options.loadText;
+          }
+          return loadMore;
+        }
+        const port = blockEl.querySelector('.dsh-pins-map-port');
+        if (!port) return null;
+        port.hidden = false;
+        port.textContent = options.portText;
+        port.title = options.title;
+        setBridgeFocus(port, sourceFocus);
+        return port;
+      }
+
+      function drawBaseLines(geo) {
+        const edge = edgeRef.current;
+        if (!edge || lineMode === 'off' || !geo.worldRect) return;
+        const rectOf = (element) => mapLocalRect(element, geo.worldRect, geo.k);
+        if (mode === 'projects') {
+          if (lineMode === 'block') {
+            const indexOf = new Map(projectModel.blocks.map((block, index) => [block.id, index]));
+            for (const block of projectModel.blocks) {
+              const relations = projectModel.blockRelations.get(block.id);
+              if (!relations) continue;
+              const fromEl = domRef.current.blocks.get(block.id)?.querySelector('.dsh-pins-map-block-head');
+              for (const [otherId, weight] of relations) {
+                if ((indexOf.get(otherId) ?? -1) <= indexOf.get(block.id)) continue;
+                const toEl = domRef.current.blocks.get(otherId)?.querySelector('.dsh-pins-map-block-head');
+                mapDrawEdge(edge, rectOf(fromEl), rectOf(toEl), { cls: 'base', width: 1 + Math.min(2, weight * 0.3) });
+              }
+            }
+          } else {
+            for (const item of projectModel.graph.edges) {
+              const a = rectOf(domRef.current.convCards.get(String(item.a)));
+              const b = rectOf(domRef.current.convCards.get(String(item.b)));
+              if (!a || !b) continue;
+              mapDrawEdge(edge, a, b, { cls: 'base', width: 1 + Math.min(2.2, (Number(item.weight) || 1) * 0.45) });
+            }
+          }
+          return;
+        }
+        if (!tagModel) return;
+        if (lineMode === 'block') {
+          const indexOf = new Map(tagModel.blocks.map((block, index) => [block.id, index]));
+          for (const block of tagModel.blocks) {
+            const relations = tagModel.relations.get(block.id);
+            if (!relations) continue;
+            const fromEl = domRef.current.blocks.get(block.id)?.querySelector('.dsh-pins-map-block-head');
+            for (const [otherId, count] of relations) {
+              if ((indexOf.get(otherId) ?? -1) <= indexOf.get(block.id)) continue;
+              const toEl = domRef.current.blocks.get(otherId)?.querySelector('.dsh-pins-map-block-head');
+              mapDrawEdge(edge, rectOf(fromEl), rectOf(toEl), { cls: 'base', width: 1 + Math.min(2, count * 0.22) });
+            }
+          }
+          return;
+        }
+        for (const [pinId, keys] of tagModel.copies) {
+          const visible = [];
+          for (const key of keys) {
+            const element = domRef.current.pinCards.get(pinId)?.get(key);
+            if (element) visible.push(element);
+          }
+          if (visible.length < 2) continue;
+          const first = rectOf(visible[0]);
+          for (let index = 1; index < visible.length; index += 1) {
+            mapDrawEdge(edge, first, rectOf(visible[index]), { cls: 'base', width: 1.2 });
+          }
+        }
+      }
+
+      function applyConversationActive(active, geo) {
+        const convId = active.id;
+        const sourceEl = domRef.current.convCards.get(convId);
+        const sourceBlock = projectModel.conversationBlock.get(convId);
+        if (!sourceEl || !sourceBlock) return false;
+        const neighbors = projectModel.neighbors.get(convId) || new Map();
+        const relatedBlocks = new Set([sourceBlock]);
+        const lit = new Set([convId]);
+        const hiddenByBlock = new Map();
+        const targets = [];
+        for (const [otherId, weight] of neighbors) {
+          const targetEl = domRef.current.convCards.get(otherId);
+          const targetBlock = projectModel.conversationBlock.get(otherId);
+          if (targetEl) {
+            lit.add(otherId);
+            if (targetBlock) relatedBlocks.add(targetBlock);
+            targets.push({ el: targetEl, weight });
+          } else if (targetBlock) {
+            relatedBlocks.add(targetBlock);
+            if (!hiddenByBlock.has(targetBlock)) hiddenByBlock.set(targetBlock, { names: [], count: 0, weight: 0 });
+            const row = hiddenByBlock.get(targetBlock);
+            row.names.push(projectModel.nodeById.get(otherId)?.title || '未命名对话');
+            row.count += 1;
+            row.weight += weight;
+          }
+        }
+        for (const blockId of relatedBlocks) domRef.current.blocks.get(blockId)?.classList.add('is-related');
+        sourceEl.classList.add('is-source');
+        if (neighbors.size > 0) {
+          for (const element of blocksHostRef.current?.querySelectorAll('.dsh-pins-map-conv-card') ?? []) {
+            const id = element.getAttribute('data-map-conv');
+            if (id === convId) continue;
+            if (lit.has(id)) element.classList.add('is-lit');
+            else element.classList.add('is-dim');
+          }
+        }
+        const color = domRef.current.colors.get(sourceBlock) || MAP_BLOCK_PALETTE[0];
+        const rectOf = (element) => mapLocalRect(element, geo.worldRect, geo.k);
+        for (const target of targets) {
+          mapDrawEdge(edgeRef.current, rectOf(sourceEl), rectOf(target.el), {
+            cls: 'active', color, width: 1.5 + Math.min(2.4, target.weight * 0.5), dot: true,
           });
-          const x = base.x + shift.dx;
-          const y = base.y + shift.dy;
-          if (neighbor.el) writeCardAt(neighbor.el, x, y);
-          state.visual.set(neighbor.id, { x, y });
         }
-        paintGestureLines(state);
-      };
-      const reducedMotion = () => {
-        try {
-          return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
-        } catch (error) {
+        for (const [blockId, row] of hiddenByBlock) {
+          const endpoint = showHiddenEndpoint(blockId, active, {
+            title: `隐藏关联：${row.names.join('、')}（点击展开）`,
+            loadText: ` · ${row.count} 个隐藏关联`,
+            portText: `隐藏 ${row.count}`,
+          });
+          if (endpoint) {
+            mapDrawEdge(edgeRef.current, rectOf(sourceEl), rectOf(endpoint), {
+              cls: 'active', color, width: 1.5 + Math.min(2.4, row.weight * 0.5), dot: true,
+            });
+          }
+        }
+        return neighbors.size > 0;
+      }
+
+      function applyProjectActive(active, geo) {
+        const blockEl = domRef.current.blocks.get(active.id);
+        if (!blockEl) return false;
+        const relations = projectModel.blockRelations.get(active.id);
+        if (!relations || relations.size === 0) {
+          blockEl.classList.add('is-related');
           return false;
         }
-      };
-      /** Land the gesture: write the final position, then commit the offset exactly once. */
-      const finishSettle = (state) => {
-        if (movingRef.current !== state) return;
-        movingRef.current = null;
-        if (state.frame !== 0) {
-          window.cancelAnimationFrame(state.frame);
-          state.frame = 0;
+        const related = new Set([active.id, ...relations.keys()]);
+        for (const blockId of related) domRef.current.blocks.get(blockId)?.classList.add('is-related');
+        const color = domRef.current.colors.get(active.id) || MAP_BLOCK_PALETTE[0];
+        const fromEl = blockEl.querySelector('.dsh-pins-map-block-head');
+        const rectOf = (element) => mapLocalRect(element, geo.worldRect, geo.k);
+        for (const [otherId, weight] of relations) {
+          const toEl = domRef.current.blocks.get(otherId)?.querySelector('.dsh-pins-map-block-head');
+          mapDrawEdge(edgeRef.current, rectOf(fromEl), rectOf(toEl), {
+            cls: 'active', color, width: 1.5 + Math.min(2.4, weight * 0.4), label: `${weight} 条总结`, dot: true,
+          });
         }
-        // Strict zero: after the gesture every neighbour is drawn exactly at its base again.
-        state.neighborScale = 0;
-        state.visual = new Map();
+        return true;
+      }
+
+      function applyTagActive(active, geo) {
+        const blockEl = domRef.current.blocks.get(active.id);
+        if (!blockEl || !tagModel) return false;
+        const relations = tagModel.relations.get(active.id);
+        if (!relations || relations.size === 0) {
+          blockEl.classList.add('is-related');
+          return false;
+        }
+        const related = new Set([active.id, ...relations.keys()]);
+        for (const blockId of related) domRef.current.blocks.get(blockId)?.classList.add('is-related');
+        const color = domRef.current.colors.get(active.id) || MAP_BLOCK_PALETTE[0];
+        const fromEl = blockEl.querySelector('.dsh-pins-map-block-head');
+        const rectOf = (element) => mapLocalRect(element, geo.worldRect, geo.k);
+        for (const [otherId, count] of relations) {
+          const toEl = domRef.current.blocks.get(otherId)?.querySelector('.dsh-pins-map-block-head');
+          mapDrawEdge(edgeRef.current, rectOf(fromEl), rectOf(toEl), {
+            cls: 'active', color, width: 1.5 + Math.min(2.4, count * 0.22), label: `共享 ${count} 条`, dot: true,
+          });
+        }
+        return true;
+      }
+
+      function applyPinActive(active, geo) {
+        const pinId = active.id;
+        const sourceTag = active.tag;
+        if (!tagModel) return false;
+        const copies = tagModel.copies.get(pinId) || [];
+        const sourceEl = domRef.current.pinCards.get(pinId)?.get(sourceTag);
+        if (!sourceEl) return false;
+        const relatedBlocks = new Set(copies);
+        for (const blockId of relatedBlocks) domRef.current.blocks.get(blockId)?.classList.add('is-related');
+        sourceEl.classList.add('is-source');
+        const visible = [];
+        const hidden = [];
+        for (const key of copies) {
+          if (key === sourceTag) continue;
+          const element = domRef.current.pinCards.get(pinId)?.get(key);
+          if (element) visible.push({ key, el: element });
+          else hidden.push(key);
+        }
+        const hasOther = visible.length > 0 || hidden.length > 0;
+        if (hasOther) {
+          const visibleKeys = new Set(visible.map((item) => item.key));
+          for (const element of blocksHostRef.current?.querySelectorAll('.dsh-pins-map-pin-card') ?? []) {
+            const id = element.getAttribute('data-map-pin');
+            const tag = element.getAttribute('data-map-tag');
+            if (id === pinId) {
+              if (tag === sourceTag) continue;
+              if (visibleKeys.has(tag)) element.classList.add('is-lit');
+              else element.classList.add('is-dim');
+            } else {
+              element.classList.add('is-dim');
+            }
+          }
+        }
+        const color = domRef.current.colors.get(sourceTag) || MAP_BLOCK_PALETTE[0];
+        const rectOf = (element) => mapLocalRect(element, geo.worldRect, geo.k);
+        const sourceRect = rectOf(sourceEl);
+        for (const item of visible) {
+          mapDrawEdge(edgeRef.current, sourceRect, rectOf(item.el), { cls: 'active', color, width: 1.8, dot: true });
+        }
+        for (const blockId of hidden) {
+          const block = tagModel.blocksById.get(blockId);
+          const endpoint = showHiddenEndpoint(blockId, active, {
+            title: `同一片段在 ${block?.label || blockId} 中还有一份（点击展开）`,
+            loadText: ' · 同源 1',
+            portText: '同源 1',
+          });
+          if (endpoint) {
+            mapDrawEdge(edgeRef.current, sourceRect, rectOf(endpoint), { cls: 'active', color, width: 1.8, dot: true });
+          }
+        }
+        return hasOther;
+      }
+
+      function applyActiveFocus(active, geo) {
+        if (active.kind === 'conversation') return applyConversationActive(active, geo);
+        if (active.kind === 'project') return applyProjectActive(active, geo);
+        if (active.kind === 'tag') return applyTagActive(active, geo);
+        if (active.kind === 'pin') return applyPinActive(active, geo);
+        return false;
+      }
+
+      function updatePopover(hoverFocus) {
+        const pop = popRef.current;
+        const body = bodyRef.current;
+        if (!pop || !body) return;
+        if (!hoverFocus || hoverFocus.kind !== 'pin' || dragRef.current || !tagModel) {
+          pop.classList.remove('is-show');
+          return;
+        }
+        const pin = tagModel.pinById.get(hoverFocus.id);
+        const element = domRef.current.pinCards.get(hoverFocus.id)?.get(hoverFocus.tag);
+        if (!pin || !element) {
+          pop.classList.remove('is-show');
+          return;
+        }
+        const key = mapFocusKey(hoverFocus);
+        if (pop.getAttribute('data-focus') !== key || pop.childElementCount === 0) {
+          pop.setAttribute('data-focus', key);
+          while (pop.firstChild) pop.removeChild(pop.firstChild);
+          const title = document.createElement('b');
+          const text = String(pin.text ?? pin.anchor?.rawQuote ?? '');
+          title.textContent = text.replace(/\s+/g, ' ').trim().slice(0, 120) || '（无正文）';
+          const meta = document.createElement('div');
+          meta.className = 'dsh-pins-map-pop-meta';
+          const tags = [];
+          const seen = new Set();
+          for (const raw of Array.isArray(pin.tags) ? pin.tags : []) {
+            const tag = normalizeTag(raw);
+            if (tag === '' || seen.has(tag)) continue;
+            seen.add(tag);
+            tags.push(tag);
+          }
+          if (tags.length === 0) {
+            const span = document.createElement('span');
+            span.textContent = '无标签';
+            meta.appendChild(span);
+          } else {
+            for (const tag of tags.slice(0, 6)) {
+              const span = document.createElement('span');
+              span.textContent = `#${tag}`;
+              meta.appendChild(span);
+            }
+          }
+          if (pin.anchor?.block && pin.anchor.block !== 'prose') {
+            const span = document.createElement('span');
+            span.textContent = String(pin.anchor.block);
+            meta.appendChild(span);
+          }
+          const hint = document.createElement('div');
+          hint.className = 'dsh-pins-map-pop-hint';
+          hint.textContent = '点击跳到原文';
+          pop.appendChild(title);
+          pop.appendChild(meta);
+          pop.appendChild(hint);
+        }
+        const bodyRect = body.getBoundingClientRect();
+        const rect = element.getBoundingClientRect();
+        const width = 280;
+        let left = rect.right - bodyRect.left + 12;
+        if (left + width > body.clientWidth - 8) left = Math.max(8, rect.left - bodyRect.left - width - 12);
+        let top = rect.top - bodyRect.top;
+        top = Math.max(8, Math.min(top, Math.max(8, body.clientHeight - 150)));
+        pop.style.left = `${left}px`;
+        pop.style.top = `${top}px`;
+        pop.classList.add('is-show');
+      }
+
+      function refreshOverlay(options) {
+        const host = blocksHostRef.current;
+        const edge = edgeRef.current;
+        let hoverFocus = hoverRef.current;
+        if (hoverFocus && !focusExists(hoverFocus)) {
+          hoverFocus = null;
+          hoverRef.current = null;
+          pendingHoverRef.current = null;
+        }
+        if (pinnedRef.current && !focusExists(pinnedRef.current)) {
+          pinnedRef.current = null;
+          setPinned(null);
+        }
+        const activePinned = pinnedRef.current;
+        clearOverlayDom();
+        if (!host || !edge) return;
+        const geo = { worldRect: worldRef.current?.getBoundingClientRect() ?? null, k: viewRef.current.k || 1 };
+        if (!options?.skipBase) drawBaseLines(geo);
+        if (activePinned) {
+          for (const element of host.querySelectorAll('[data-map-pin-kind]')) {
+            const focus = mapReadFocus(element, 'pin');
+            const on = Boolean(focus && sameMapFocus(focus, activePinned));
+            element.classList.toggle('is-pinned', on);
+            element.setAttribute('aria-pressed', on ? 'true' : 'false');
+          }
+        }
+        const active = hoverFocus || activePinned;
+        let hasRelations = false;
+        if (active) hasRelations = applyActiveFocus(active, geo);
+        if (hasRelations) {
+          host.classList.add('has-active');
+          edge.classList.add('has-active');
+        }
+        updatePopover(hoverFocus);
+      }
+
+      function hideDragNeighborTransforms(state) {
         for (const neighbor of state.neighbors) {
-          const base = state.byId.get(neighbor.id);
-          if (base && neighbor.el) writeCardAt(neighbor.el, base.x, base.y);
+          neighbor.el.style.transform = `translate(${neighbor.baseX}px, ${neighbor.baseY}px)`;
         }
-        const base = layerLayout()?.positions?.get(state.id) ?? null;
-        if (base) {
-          writeCardAt(state.el, state.x, state.y);
-          paintGestureLines(state);
-          pendingPosRef.current = { id: state.id, x: state.x, y: state.y };
-          setOffsets((map) => ({ ...map, [state.id]: { x: state.x - base.x, y: state.y - base.y } }));
-        }
-        setMovingId(null);
-      };
-      /** Finish an in-flight settle now; used before anything that reads committed positions. */
-      const flushSettle = () => {
-        const state = movingRef.current;
-        if (!state || !state.settling) return;
-        if (state.frame !== 0) {
+      }
+
+      function finishDrag(state) {
+        if (dragRef.current !== state) return;
+        if (state.frame) {
           window.cancelAnimationFrame(state.frame);
           state.frame = 0;
         }
+        state.blockEl.style.transform = `translate(${state.x}px, ${state.y}px)`;
+        offsetsRef.current.set(state.offsetKey, { x: state.x, y: state.y });
+        hideDragNeighborTransforms(state);
+        state.blockEl.classList.remove('is-dragging');
+        dragRef.current = null;
+        hoverRef.current = null;
+        clearHoverTimers();
+        refreshOverlay();
+      }
+
+      function finishDragNow() {
+        const state = dragRef.current;
+        if (!state) return;
         state.x = state.targetX;
         state.y = state.targetY;
-        pendingPosRef.current = { id: state.id, x: state.x, y: state.y };
-        paintGesture();
-        finishSettle(state);
-      };
-      const frameGesture = (now) => {
-        const state = movingRef.current;
-        if (!state) return;
+        finishDrag(state);
+      }
+
+      function scheduleDragFrame(state) {
+        if (state.frame !== 0) return;
+        state.frame = window.requestAnimationFrame((now) => frameDrag(state, now));
+      }
+
+      function frameDrag(state, now) {
         state.frame = 0;
+        if (dragRef.current !== state) return;
         const raw = state.lastTime > 0 ? now - state.lastTime : 16.667;
         const dt = Math.min(32, Math.max(8, raw)) / 16.667;
         state.lastTime = now;
         state.frames += 1;
-        if (state.settling && (reducedMotion() || state.frames > 240)) {
+        if (state.settling && state.frames > 240) {
           state.x = state.targetX;
           state.y = state.targetY;
-          paintGesture();
-          finishSettle(state);
+          finishDrag(state);
           return;
         }
         const next = springStep(
@@ -9679,326 +10552,315 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         state.vx = next.vx;
         state.vy = next.vy;
         if (state.settling && state.neighborScale > 0) {
-          // Neighbours spring back to zero; below the noise floor they are exactly zero.
           state.neighborScale = state.neighborScale <= 0.02 ? 0 : state.neighborScale * 0.82;
         }
-        paintGesture();
+        state.blockEl.style.transform = `translate(${state.x}px, ${state.y}px)`;
+        const dragDistance = Math.hypot(state.x - state.baseX, state.y - state.baseY);
+        for (const neighbor of state.neighbors) {
+          const shift = neighborDisplacement(neighbor.dirX, neighbor.dirY, {
+            dragDistance,
+            scale: state.neighborScale,
+          });
+          neighbor.el.style.transform = `translate(${neighbor.baseX + shift.dx}px, ${neighbor.baseY + shift.dy}px)`;
+        }
+        refreshOverlay({ skipBase: true });
         const stillMoving = !next.done || (state.settling && state.neighborScale > 0);
-        if (stillMoving) {
-          scheduleGestureFrame(state);
-        } else if (state.settling) {
-          finishSettle(state);
+        if (stillMoving) scheduleDragFrame(state);
+        else if (state.settling) finishDrag(state);
+      }
+
+      /**
+       * Resolve the drop target against the committed (resting) positions of every other
+       * block. Reader only: offsetsRef is not mutated until the spring actually finishes.
+       */
+      function resolveBlockDrop(state) {
+        const host = blocksHostRef.current;
+        const base = state.baseRect;
+        if (!host || !base || base.width <= 0 || base.height <= 0) return;
+        const obstacles = [];
+        for (const element of host.querySelectorAll('[data-map-block]')) {
+          if (element === state.blockEl) continue;
+          const id = element.getAttribute('data-map-block');
+          const offset = offsetsRef.current.get(offsetKeyFor(id)) || { x: 0, y: 0 };
+          obstacles.push({
+            x: element.offsetLeft + offset.x,
+            y: element.offsetTop + offset.y,
+            width: element.offsetWidth,
+            height: element.offsetHeight,
+          });
         }
-      };
-      const scheduleGestureFrame = (state) => {
-        if (state.frame !== 0) return;
-        state.frame = window.requestAnimationFrame((now) => {
-          if (movingRef.current === state) frameGesture(now);
-        });
-      };
-      const startNodeDrag = (event, id) => {
-        if (event.button !== 0) return;
-        // A previous drop may still be springing; commit it before reading positions.
-        flushSettle();
-        const el = event.currentTarget;
-        const worldEl = el?.closest?.('.dsh-pins-map-world') ?? null;
-        // After a flush, React state still has the old offset; `positionOf` answers from the
-        // pending override, so the grab starts exactly where the card is on screen.
-        const origin = positionOf(id);
-        if (!origin || !worldEl) return;
-        event.currentTarget.setPointerCapture?.(event.pointerId);
-        // The hover popover describes the card being inspected; the moment the user starts moving
-        // it, that description is stale and it would sit on top of the drag.
-        setHovered(null);
-        const box = layerBox;
-        const nodes = [];
-        for (const node of layerNodes) {
-          const position = positionOf(node.id);
-          if (position) nodes.push({ id: node.id, x: position.x, y: position.y });
+        const settled = settleBlockPosition(
+          { x: base.x + state.targetX, y: base.y + state.targetY },
+          { width: base.width, height: base.height },
+          obstacles,
+        );
+        if (settled) {
+          state.targetX = settled.x - base.x;
+          state.targetY = settled.y - base.y;
+          return;
         }
-        // The lines and the neighbours are captured once: a gesture must not read layout or
-        // query the DOM per frame.
-        const lines = [];
-        for (const line of worldEl.querySelectorAll('line[data-edge]')) {
-          lines.push({ el: line, a: line.getAttribute('data-a'), b: line.getAttribute('data-b') });
-        }
-        const elementById = new Map();
-        for (const nodeEl of worldEl.querySelectorAll('[data-map-id]')) {
-          elementById.set(nodeEl.getAttribute('data-map-id'), nodeEl);
-        }
-        const byId = new Map(nodes.map((node) => [node.id, node]));
-        const reduced = reducedMotion();
+        // No clear spot near the pointer: spring back to the last committed offset instead
+        // of accepting a drop that visibly overlaps another block.
+        const committed = offsetsRef.current.get(state.offsetKey) || { x: 0, y: 0 };
+        state.targetX = committed.x;
+        state.targetY = committed.y;
+      }
+
+      function startBlockDrag(event, head) {
+        const blockEl = head.closest('[data-map-block]');
+        if (!blockEl) return;
+        const blockId = blockEl.getAttribute('data-map-block');
+        const base = offsetsRef.current.get(offsetKeyFor(blockId)) || { x: 0, y: 0 };
+        const baseRect = {
+          x: blockEl.offsetLeft,
+          y: blockEl.offsetTop,
+          width: blockEl.offsetWidth,
+          height: blockEl.offsetHeight,
+        };
+        const blockFocus = { kind: mode === 'projects' ? 'project' : 'tag', id: blockId };
+        const relations = mode === 'projects' ? projectModel.blockRelations.get(blockId) : tagModel?.relations.get(blockId);
+        const sourceCenter = mapClientCenter(blockEl);
         const neighbors = [];
-        const affectedIds = new Set([id]);
-        if (!reduced) {
-          const edgeList = pinGraph ? pinGraph.edges : mapGraph.edges;
-          for (const edge of edgeList) {
-            const other = edge.a === id ? edge.b : edge.b === id ? edge.a : null;
-            if (other === null || affectedIds.has(other)) continue;
-            const base = byId.get(other);
-            if (!base) continue;
-            affectedIds.add(other);
-            neighbors.push({ id: other, el: elementById.get(other) ?? null, dirX: base.x - origin.x, dirY: base.y - origin.y });
+        if (relations && sourceCenter) {
+          for (const otherId of relations.keys()) {
+            const element = domRef.current.blocks.get(otherId);
+            const otherCenter = mapClientCenter(element);
+            if (!element || !otherCenter) continue;
+            const otherOffset = offsetsRef.current.get(offsetKeyFor(otherId)) || { x: 0, y: 0 };
+            neighbors.push({
+              el: element,
+              baseX: otherOffset.x,
+              baseY: otherOffset.y,
+              dirX: otherCenter.x - sourceCenter.x,
+              dirY: otherCenter.y - sourceCenter.y,
+            });
           }
         }
-        const affectedLines = lines.filter((line) => affectedIds.has(line.a) || affectedIds.has(line.b));
-        movingRef.current = {
-          id,
+        const state = {
+          blockId,
+          blockEl,
+          blockFocus,
+          offsetKey: offsetKeyFor(blockId),
+          baseRect,
           pointerId: event.pointerId,
           startX: event.clientX,
           startY: event.clientY,
-          box,
-          el,
-          origin,
-          byId,
-          lines,
-          affectedLines,
-          neighbors,
-          neighborScale: 1,
-          visual: new Map(),
-          x: origin.x,
-          y: origin.y,
-          targetX: origin.x,
-          targetY: origin.y,
+          baseX: base.x,
+          baseY: base.y,
+          x: base.x,
+          y: base.y,
+          targetX: base.x,
+          targetY: base.y,
           vx: 0,
           vy: 0,
           lastTime: 0,
           frames: 0,
+          frame: 0,
           settling: false,
-          frame: 0,
           moved: false,
+          neighbors,
+          neighborScale: 1,
+          reduced: mapReducedMotion(),
         };
-        setMovingId(id);
-      };
-      const moveNodeDrag = (event) => {
-        const state = movingRef.current;
-        if (!state || state.pointerId !== event.pointerId) return;
-        if (!state.moved && Math.abs(event.clientX - state.startX) + Math.abs(event.clientY - state.startY) > 3) {
-          state.moved = true;
-        }
-        if (!state.moved) return;
-        state.targetX = state.origin.x + (event.clientX - state.startX) / view.k;
-        state.targetY = state.origin.y + (event.clientY - state.startY) / view.k;
-        scheduleGestureFrame(state);
-      };
-      const endNodeDrag = (event) => {
-        const state = movingRef.current;
-        if (!state || state.pointerId !== event.pointerId) return;
-        if (state.frame !== 0) {
-          window.cancelAnimationFrame(state.frame);
-          state.frame = 0;
-        }
-        if (!state.moved) {
-          writeCardAt(state.el, state.origin.x, state.origin.y);
-          setMovingId(null);
-          movingRef.current = null;
-          return;
-        }
-        // A drag ends with a click; that click must not also drill in or jump somewhere.
-        suppressClickRef.current = true;
-        window.setTimeout(() => {
-          suppressClickRef.current = false;
-        }, 0);
-        state.pointerId = -1;
-        state.settling = true;
-        state.frames = 0;
-        const box = state.box;
-        const base = layerLayout()?.positions?.get(state.id) ?? null;
-        const settled = (() => {
-          if (!box || !base) return null;
-          const others = [];
-          for (const node of layerNodes) {
-            if (node.id === state.id) continue;
-            const position = positionOf(node.id);
-            if (position) others.push({ x: position.x, y: position.y, width: box.width, height: box.height });
-          }
-          if (pinGraph && pinLayout) {
-            others.push({ x: pinLayout.center.x, y: pinLayout.center.y, width: pinLayout.center.width, height: pinLayout.center.height });
-          }
-          return settleCardPosition({ x: state.x, y: state.y }, box, others);
-        })();
-        state.targetX = settled ? settled.x : state.x;
-        state.targetY = settled ? settled.y : state.y;
-        if (reducedMotion()) {
-          state.x = state.targetX;
-          state.y = state.targetY;
-          paintGesture();
-          finishSettle(state);
-          return;
-        }
-        scheduleGestureFrame(state);
-      };
-      const arrange = () => {
-        flushSettle();
-        setOffsets({});
-      };
-      React.useLayoutEffect(() => {
-        // A commit mid-gesture re-renders the card at its committed position; put the live one
-        // back before paint, or the card would flicker back to where it started.
-        const state = movingRef.current;
-        if (!state) return;
-        // paintGesture, not just the card: a commit re-renders the neighbours at their base
-        // positions too, and the next animation frame should not have to recover from a snap.
-        paintGesture();
-      });
-      React.useEffect(
-        () => () => {
-          // Never leave a frame queued after the view is gone.
-          const state = movingRef.current;
-          if (state && state.frame) window.cancelAnimationFrame(state.frame);
-          movingRef.current = null;
-        },
-        [],
-      );
-      React.useEffect(() => {
-        // The committed offsets are now in state; the override has done its job.
-        pendingPosRef.current = null;
-      }, [offsets]);
-      React.useEffect(() => {
-        const body = bodyRef.current;
-        if (!body) return undefined;
-        const measure = () => setSize({ width: body.clientWidth, height: body.clientHeight });
-        measure();
-        const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
-        observer?.observe(body);
-        return () => observer?.disconnect();
-      }, [focus]);
-      React.useEffect(() => {
-        if (pendingChatTarget === '' || pendingChatTarget !== String(sessionId ?? '')) return;
-        pendingChatTarget = '';
+        dragRef.current = state;
         try {
-          openView?.('chat', '');
-        } catch (error) {
-          console.warn('[dsh-pins] 切换视图失败', error);
+          head.setPointerCapture?.(event.pointerId);
+        } catch {
+          /* pointer capture is best-effort */
         }
-      }, [sessionId, openView]);
-      const fittedFor = React.useRef(undefined);
-      React.useEffect(() => {
-        if (size.width <= 0 || size.height <= 0) return;
-        // Fit once per layer: the first measurement after entering (or leaving) a drill-down.
-        // Resizing the window must not yank the viewport back from wherever the user panned it.
-        if (fittedFor.current === focus) return;
-        const bounds = worldBounds();
-        if (!bounds) return;
-        fittedFor.current = focus;
-        const k = Math.max(0.35, Math.min(1, (size.width - 32) / bounds.width, (size.height - 32) / bounds.height));
-        setView({
-          k,
-          x: (size.width - bounds.width * k) / 2 - bounds.minX * k,
-          y: (size.height - bounds.height * k) / 2 - bounds.minY * k,
-        });
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-      }, [focus, size.width, size.height]);
-      React.useEffect(() => {
-        const body = bodyRef.current;
-        if (!body) return undefined;
-        // A native listener: React's wheel handler is passive, so preventDefault there would be
-        // ignored and the transcript behind the map would scroll while zooming.
-        const onWheel = (event) => {
-          // Zooming mid-pan would desync the pan's captured k from the world transform it keeps
-          // writing; the gesture owns the transform until the pointer is released.
-          if (panRef.current) return;
-          event.preventDefault();
-          const rect = body.getBoundingClientRect();
-          const sx = event.clientX - rect.left;
-          const sy = event.clientY - rect.top;
-          const factor = event.deltaY < 0 ? 1.1 : 0.9;
-          setView((current) => {
-            const k = Math.min(2.4, Math.max(0.35, current.k * factor));
-            const ratio = k / current.k;
-            return { k, x: sx - (sx - current.x) * ratio, y: sy - (sy - current.y) * ratio };
-          });
-        };
-        body.addEventListener('wheel', onWheel, { passive: false });
-        return () => body.removeEventListener('wheel', onWheel);
-      }, []);
-      const onPointerDown = (event) => {
-        if (event.button !== 0) return;
-        // A pointer down on a card is its click, not a pan: capturing it here would keep the
-        // click from reaching the card.
-        if (event.target?.closest?.('.dsh-pins-map-node')) return;
-        if (!worldRef.current) return;
-        setHovered(null);
-        bodyRef.current?.setPointerCapture?.(event.pointerId);
-        setDragging(true);
-        panRef.current = {
-          pointerId: event.pointerId,
-          x: event.clientX,
-          y: event.clientY,
-          viewX: view.x,
-          viewY: view.y,
-          k: view.k,
-          nextX: view.x,
-          nextY: view.y,
-          moved: false,
-          frame: 0,
-        };
-      };
-      const onPointerMove = (event) => {
-        const pan = panRef.current;
-        if (!pan || pan.pointerId !== event.pointerId) return;
-        const dx = event.clientX - pan.x;
-        const dy = event.clientY - pan.y;
-        if (!pan.moved && Math.abs(dx) + Math.abs(dy) > 3) pan.moved = true;
-        pan.nextX = pan.viewX + dx;
-        pan.nextY = pan.viewY + dy;
-        // One style write per frame, straight to the world wrapper: panning used to re-render
-        // every card on every pointermove.
-        if (pan.frame === 0) {
-          pan.frame = window.requestAnimationFrame(() => {
-            pan.frame = 0;
-            if (worldRef.current && panRef.current === pan) {
-              worldRef.current.style.transform = `translate(${pan.nextX}px, ${pan.nextY}px) scale(${pan.k})`;
-            }
-          });
-        }
-      };
-      const endDrag = (event) => {
-        const pan = panRef.current;
-        if (!pan || pan.pointerId !== event.pointerId) return;
-        panRef.current = null;
-        if (pan.frame) {
-          window.cancelAnimationFrame(pan.frame);
-          pan.frame = 0;
-        }
-        setDragging(false);
-        const moved = pan.moved;
-        if (moved) {
-          // Land exactly on the pointer rather than on the last rAF sample, then commit once.
-          const finalX = pan.viewX + (event.clientX - pan.x);
-          const finalY = pan.viewY + (event.clientY - pan.y);
-          if (worldRef.current) {
-            worldRef.current.style.transform = `translate(${finalX}px, ${finalY}px) scale(${pan.k})`;
+        const move = (ev) => {
+          if (ev.pointerId !== state.pointerId) return;
+          const dx = ev.clientX - state.startX;
+          const dy = ev.clientY - state.startY;
+          if (!state.moved) {
+            if (Math.abs(dx) + Math.abs(dy) <= 3) return;
+            state.moved = true;
+            blockEl.classList.add('is-dragging');
+            clearHoverTimers();
+            hoverRef.current = blockFocus;
+            pendingHoverRef.current = null;
+            refreshOverlay({ skipBase: true });
           }
-          setView({ k: pan.k, x: finalX, y: finalY });
-          return;
+          const k = viewRef.current.k || 1;
+          state.targetX = state.baseX + dx / k;
+          state.targetY = state.baseY + dy / k;
+          if (state.reduced) {
+            state.x = state.targetX;
+            state.y = state.targetY;
+            blockEl.style.transform = `translate(${state.x}px, ${state.y}px)`;
+            refreshOverlay({ skipBase: true });
+            return;
+          }
+          scheduleDragFrame(state);
+        };
+        const up = (ev) => {
+          if (ev.pointerId !== state.pointerId) return;
+          detach();
+          if (!state.moved) {
+            if (dragRef.current === state) dragRef.current = null;
+            return;
+          }
+          suppressHeaderClickRef.current = true;
+          window.setTimeout(() => {
+            suppressHeaderClickRef.current = false;
+          }, 80);
+          state.pointerId = -1;
+          resolveBlockDrop(state);
+          if (state.reduced) {
+            state.x = state.targetX;
+            state.y = state.targetY;
+            finishDrag(state);
+            return;
+          }
+          state.settling = true;
+          state.frames = 0;
+          scheduleDragFrame(state);
+        };
+        const detach = () => {
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', up);
+          window.removeEventListener('pointercancel', up);
+          if (gestureCleanupRef.current === detach) gestureCleanupRef.current = null;
+        };
+        gestureCleanupRef.current = detach;
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', up);
+      }
+
+      function startPan(event) {
+        const body = bodyRef.current;
+        if (!body) return;
+        clearHoverTimers();
+        hoverRef.current = null;
+        refreshOverlay();
+        const startX = event.clientX;
+        const startY = event.clientY;
+        const base = { ...viewRef.current };
+        let moved = false;
+        let frame = 0;
+        let nextX = base.x;
+        let nextY = base.y;
+        const pointerId = event.pointerId;
+        body.setAttribute('data-dragging', '');
+        try {
+          body.setPointerCapture?.(event.pointerId);
+        } catch {
+          /* pointer capture is best-effort */
         }
-        // A click on empty space while drilled in goes back: the cheapest way out of a layer.
-        if (focus !== null) {
-          setFocus(null);
-          setHovered(null);
-          return;
+        const move = (ev) => {
+          if (ev.pointerId !== pointerId) return;
+          const dx = ev.clientX - startX;
+          const dy = ev.clientY - startY;
+          if (!moved && Math.abs(dx) + Math.abs(dy) <= 3) return;
+          moved = true;
+          nextX = base.x + dx;
+          nextY = base.y + dy;
+          if (frame === 0) {
+            frame = window.requestAnimationFrame(() => {
+              frame = 0;
+              const world = worldRef.current;
+              if (world) world.style.transform = `translate(${nextX}px, ${nextY}px) scale(${base.k})`;
+              hidePopover();
+            });
+          }
+        };
+        const finish = (ev) => {
+          if (ev && ev.pointerId !== undefined && ev.pointerId !== pointerId) return;
+          detach();
+          if (frame) {
+            window.cancelAnimationFrame(frame);
+            frame = 0;
+          }
+          body.removeAttribute('data-dragging');
+          if (moved) {
+            const finalX = base.x + (ev.clientX - startX);
+            const finalY = base.y + (ev.clientY - startY);
+            viewRef.current = { k: base.k, x: finalX, y: finalY };
+            applyView();
+            hidePopover();
+            return;
+          }
+          // A click on empty space: first dismiss a pinned relation; otherwise leave a
+          // drill-down layer, as the map always did.
+          if (pinnedRef.current) {
+            pinnedRef.current = null;
+            setPinned(null);
+            refreshOverlay();
+          } else if (focus !== null) {
+            clearHoverTimers();
+            hoverRef.current = null;
+            resetTagPaging();
+            setFocus(null);
+          }
+        };
+        const detach = () => {
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', finish);
+          window.removeEventListener('pointercancel', finish);
+          if (gestureCleanupRef.current === detach) gestureCleanupRef.current = null;
+        };
+        gestureCleanupRef.current = detach;
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', finish);
+        window.addEventListener('pointercancel', finish);
+      }
+
+      function fitView() {
+        finishDragNow();
+        const body = bodyRef.current;
+        const host = blocksHostRef.current;
+        const world = worldRef.current;
+        if (!body || !host || !world) return;
+        const blocks = [...host.querySelectorAll('[data-map-block]')];
+        if (blocks.length === 0) return;
+        const worldRect = world.getBoundingClientRect();
+        const k0 = viewRef.current.k || 1;
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const element of blocks) {
+          const rect = element.getBoundingClientRect();
+          const x = (rect.left - worldRect.left) / k0;
+          const y = (rect.top - worldRect.top) / k0;
+          const w = rect.width / k0;
+          const h = rect.height / k0;
+          if (x < minX) minX = x;
+          if (y < minY) minY = y;
+          if (x + w > maxX) maxX = x + w;
+          if (y + h > maxY) maxY = y + h;
         }
-        if (worldRef.current) {
-          worldRef.current.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
-        }
-      };
-      /**
-       * Bring the target Session's chat view back.
-       *
-       * `uiWorkspace.openSession` is asynchronous: it schedules a navigation, and the session is
-       * only current afterwards. Activating before that point is undone by the host restoring the
-       * Session's remembered view — which is why a conversation that had been left on this map
-       * stayed on it. So wait for `sessions.list.current === target`, then activate chat a few
-       * frames in a row to land after the restore.
-       */
+        const vw = body.clientWidth;
+        const vh = body.clientHeight;
+        const padX = 28;
+        const padTop = 24;
+        const padBottom = 58;
+        const availW = Math.max(120, vw - padX * 2);
+        const availH = Math.max(120, vh - padTop - padBottom);
+        const bw = Math.max(1, maxX - minX);
+        const bh = Math.max(1, maxY - minY);
+        // The old 1.05 cap left a wide monitor with large empty side margins. With three
+        // columns the grid already uses the width; allow a larger initial scale so cards
+        // and type stay readable when the window has room for it.
+        let k = Math.min(1.3, availW / bw, availH / bh);
+        k = Math.max(0.35, k);
+        viewRef.current = {
+          k,
+          x: padX - minX * k + (availW - bw * k) / 2,
+          y: padTop - minY * k + (availH - bh * k) / 2,
+        };
+        applyView();
+        hidePopover();
+      }
+
       const activateChatView = (targetId) => {
         let waited = 0;
         const waitForSwitch = () => {
           let current = '';
           try {
             current = String(context?.get?.('sessions')?.list?.getSnapshot?.()?.current ?? '');
-          } catch (error) {
+          } catch {
             current = '';
           }
           if (current !== String(targetId) && waited < 120) {
@@ -10021,6 +10883,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         };
         window.requestAnimationFrame(waitForSwitch);
       };
+
       const openConversation = (targetId) => {
         if (typeof targetId !== 'string' || targetId === '') return false;
         let service = null;
@@ -10030,13 +10893,10 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           console.error('[dsh-pins] 取 uiWorkspace 失败', error);
         }
         if (!service || typeof service.openSession !== 'function') {
-          // The map lives in the conversation area; the panel's notice surface may not be mounted.
           announceHere('当前宿主没有提供切换对话的接口', 'error');
           return false;
         }
         if (String(targetId) === String(sessionId ?? '')) {
-          // Same Session: no navigation is needed at all. Asking the host to open the Session
-          // that is already open cost a round trip and made the switch look stalled on the map.
           if (typeof openView === 'function') {
             try {
               openView('chat', '');
@@ -10050,264 +10910,823 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           return true;
         }
         service.openSession(targetId);
-        // Cross-Session: the slot re-renders for the target, and the effect below switches it
-        // there with that Session's own `openView`. The polling version stays as a fallback for
-        // hosts that keep one instance instead of remounting the slot.
         pendingChatTarget = String(targetId);
         activateChatView(targetId);
         return true;
       };
+
       const jumpToPassage = (pin) => {
         if (!pin) return;
         if (!openConversation(focus ?? sessionId ?? '')) return;
-        // The passage's row only exists once the chat view is on screen again; waiting for it is
-        // what keeps a successful jump from announcing "not loaded" during the switch.
         setPending(true);
-        // Safety net: a stuck gesture must not leave the card up for ever.
         window.setTimeout(() => setPending(false), 8000);
         jumpWhenMounted(pin, context, () => setPending(false));
       };
-      const drillInto = (id) => {
-        setFocus(id);
-        setHovered(null);
-        setView({ k: 1, x: 0, y: 0 });
-      };
-      const hoverNode = hovered && pinGraph ? pinNodes.find((node) => node.id === hovered) : null;
-      const popover = (() => {
-        // No popover during a gesture: dragging or panning is not "reading this passage".
-        if (!hoverNode || !pinLayout || dragging || movingId !== null) return null;
-        // positionOf, not the base layout: a dragged card is no longer where the ring put it,
-        // and the popover used to jump back to that spot the moment the card was hovered.
-        const position = positionOf(hoverNode.id);
-        if (!position) return null;
-        const width = 280;
-        const x = position.x * view.k + view.x;
-        const y = position.y * view.k + view.y;
-        const flip = size.width > 0 && x + pinLayout.box.width * view.k + 12 + width > size.width;
-        return {
-          left: flip ? Math.max(8, x - width - 12) : x + pinLayout.box.width * view.k + 12,
-          top: Math.max(8, Math.min(y, Math.max(8, size.height - 150))),
-          node: hoverNode,
-        };
-      })();
-      const head = [];
-      if (focus !== null) {
-        head.push(
-          h('button', { key: 'back', type: 'button', className: 'dsh-pins-map-tool', onClick: () => setFocus(null) }, '← 全部对话'),
-          h('b', { key: 'title' }, focusTitle),
-          h('span', { key: 'count' }, `${pinGraph ? pinGraph.nodes.length : 0} 条片段 · ${pinGraph ? pinGraph.edges.length : 0} 条连线`),
-          hiddenPins > 0 ? h('span', { key: 'hidden', className: 'dsh-pins-map-badge' }, `还有 ${hiddenPins} 条未显示`) : null,
-          pinGraph && pinGraph.legend.length > 0
-            ? h(
-                'span',
-                { key: 'legend', className: 'dsh-pins-map-legend' },
-                '图例：',
-                pinGraph.legend.map((entry) =>
-                  h(
-                    'span',
-                    {
-                      key: entry.tag,
-                      title: `这个标签出现在 ${entry.count} 条片段里，超过 ${MAX_LINKED_TAG_PINS} 条就不再连线——线会多到看不清`,
-                    },
-                    `#${entry.tag}×${entry.count}`,
-                  ),
-                ),
-              )
-            : null,
-        );
-      } else {
-        head.push(
-          h('b', { key: 'title' }, '片段地图'),
-          h('span', { key: 'count' }, `${mapGraph.nodes.length} 个对话 · ${mapGraph.edges.length} 条连接`),
-          mapGraph.oversized > 0
-            ? h(
-                'span',
-                { key: 'oversized', className: 'dsh-pins-map-badge', title: '覆盖对话太多的总结不画边，避免盖住别的关系' },
-                `另有 ${mapGraph.oversized} 条多对话总结`,
-              )
-            : null,
-          hiddenNodes > 0 ? h('span', { key: 'hidden', className: 'dsh-pins-map-badge' }, `还有 ${hiddenNodes} 个对话未显示`) : null,
-        );
+
+      function togglePin(target) {
+        const next = pinnedRef.current && sameMapFocus(pinnedRef.current, target) ? null : target;
+        pinnedRef.current = next;
+        clearHoverTimers();
+        hoverRef.current = null;
+        setPinned(next);
+        refreshOverlay();
       }
-      head.push(
-        h('span', { key: 'spacer', className: 'dsh-pins-map-spacer' }),
-        // Dragging is free-form, so it needs two ways back: tidy the cards, and re-fit the view.
-        h('button', { key: 'arrange', type: 'button', className: 'dsh-pins-map-tool', onClick: arrange }, '整理'),
-        h('button', { key: 'fit', type: 'button', className: 'dsh-pins-map-tool', onClick: fitView }, '适应窗口'),
-        h('button', { key: 'reset', type: 'button', className: 'dsh-pins-map-tool', onClick: () => setView({ k: 1, x: 0, y: 0 }) }, '重置'),
-      );
-      if (mapGraph.nodes.length === 0) {
+
+      /** Tag paging/folding belongs to one conversation's drill layer; entering another starts fresh. */
+      function resetTagPaging() {
+        setShown((previous) => ({ ...previous, tags: {} }));
+        setFolded((previous) => ({ ...previous, tags: new Set() }));
+      }
+
+      function toggleFoldForBlock(blockEl) {
+        if (!blockEl) return;
+        const blockId = blockEl.getAttribute('data-map-block');
+        if (!blockId) return;
+        setFolded((previous) => {
+          const next = new Set(previous[mode]);
+          if (next.has(blockId)) next.delete(blockId);
+          else next.add(blockId);
+          return { ...previous, [mode]: next };
+        });
+        clearHoverTimers();
+        hoverRef.current = null;
+      }
+
+      function expandBlock(blockId) {
+        const total = blockTotal(blockId);
+        if (total <= 0) return;
+        setShown((previous) => ({ ...previous, [mode]: { ...previous[mode], [blockId]: total } }));
+        setFolded((previous) => {
+          const next = new Set(previous[mode]);
+          next.delete(blockId);
+          return { ...previous, [mode]: next };
+        });
+      }
+
+      function loadMoreBlock(blockId) {
+        const total = blockTotal(blockId);
+        if (total <= 0) return;
+        const current = shownFor(blockId);
+        const next = Math.min(total, current + pageSize);
+        setShown((previous) => ({ ...previous, [mode]: { ...previous[mode], [blockId]: next } }));
+      }
+
+      const projectRelationInfo = (blockId) => {
+        const relations = projectModel.blockRelations.get(blockId);
+        if (!relations || relations.size === 0) return null;
+        let weight = 0;
+        const parts = [];
+        for (const [otherId, count] of relations) {
+          weight += count;
+          parts.push(`${projectModel.blocksById.get(otherId)?.title || otherId} ${count} 条`);
+        }
+        return {
+          count: relations.size,
+          weight,
+          title: `跨项目总结：${parts.join('、')}；共 ${relations.size} 个项目 · ${weight} 条总结；点一下钉住`,
+        };
+      };
+
+      const convRelationInfo = (convId) => {
+        const neighbors = projectModel.neighbors.get(convId);
+        if (!neighbors || neighbors.size === 0) return null;
+        let weight = 0;
+        for (const count of neighbors.values()) weight += count;
+        return {
+          count: neighbors.size,
+          weight,
+          title: `${neighbors.size} 个关联对话 · ${weight} 条总结；点一下钉住关系线`,
+        };
+      };
+
+      const tagRelationInfo = (blockId) => {
+        const relations = tagModel?.relations.get(blockId);
+        if (!relations || relations.size === 0) return null;
+        let weight = 0;
+        const parts = [];
+        for (const [otherId, count] of relations) {
+          weight += count;
+          parts.push(`${tagModel.blocksById.get(otherId)?.label || otherId} 共享 ${count} 条`);
+        }
+        return {
+          count: relations.size,
+          weight,
+          title: `与其它标签共享片段：${parts.join('、')}；点一下钉住`,
+        };
+      };
+
+      const pinHoverTitle = (pin) => {
+        const tags = [];
+        const seen = new Set();
+        for (const raw of Array.isArray(pin.tags) ? pin.tags : []) {
+          const tag = normalizeTag(raw);
+          if (tag === '' || seen.has(tag)) continue;
+          seen.add(tag);
+          tags.push(tag);
+        }
+        return tags.length > 0 ? `标签：${tags.map((tag) => `#${tag}`).join(' ')}` : '未打标签';
+      };
+
+      const renderConversationCard = (conv) => {
+        const relation = convRelationInfo(conv.id);
+        const current = conv.id === sessionId;
         return h(
           'div',
-          { className: 'dsh-pins-map' },
-          h('div', { className: 'dsh-pins-map-head' }, ...head),
-          h(
-            'div',
-            { className: 'dsh-pins-map-empty' },
-            h(
-              'div',
-              null,
-              h('b', null, '还没有可以连起来的片段'),
-              h('p', null, '在对话里固定几段文字后，这里会以对话为单位把它们排成一张图。'),
-            ),
-          ),
-        );
-      }
-      const world = pinLayout ?? mapLayout;
-      const edges = pinGraph
-        ? pinGraph.edges
-            .map((edge) => {
-              // Same source of truth as the cards: a dragged node moves its lines with it.
-              const from = positionOf(edge.a);
-              const to = positionOf(edge.b);
-              if (!from || !to) return null;
-              return h(
-                'line',
-                {
-                  key: `${edge.a}~${edge.b}`,
-                  className: edgeClass(edge),
-                  'data-edge': `${edge.a}~${edge.b}`,
-                  'data-a': edge.a,
-                  'data-b': edge.b,
-                  x1: from.x + pinLayout.box.width / 2,
-                  y1: from.y + pinLayout.box.height / 2,
-                  x2: to.x + pinLayout.box.width / 2,
-                  y2: to.y + pinLayout.box.height / 2,
-                  strokeWidth: Math.min(2.5, 1 + (edge.tags.length - 1) * 0.5),
-                },
-                h('title', null, `共享标签：${edge.tags.join('、')}`),
-              );
-            })
-        : mapGraph.edges
-            .map((edge) => {
-              // Same source of truth as the cards: a dragged node moves its lines with it.
-              const from = positionOf(edge.a);
-              const to = positionOf(edge.b);
-              if (!from || !to) return null;
-              return h(
-                'line',
-                {
-                  key: `${edge.a}~${edge.b}`,
-                  className: edgeClass(edge),
-                  'data-edge': `${edge.a}~${edge.b}`,
-                  'data-a': edge.a,
-                  'data-b': edge.b,
-                  x1: from.x + mapLayout.box.width / 2,
-                  y1: from.y + mapLayout.box.height / 2,
-                  x2: to.x + mapLayout.box.width / 2,
-                  y2: to.y + mapLayout.box.height / 2,
-                  strokeWidth: Math.min(3, 1 + (edge.weight - 1) * 0.6),
-                },
-                h('title', null, `由 ${edge.weight} 条总结连接`),
-              );
-            });
-      const cards = pinGraph
-        ? pinNodes.map((node) => {
-            const position = positionOf(node.id);
-            if (!position) return null;
-            const excerpt = node.text.replace(/\s+/g, ' ').trim().slice(0, 22) || '（无正文）';
-            return h(
-              'div',
-              {
-                key: node.id,
-                className: `dsh-pins-map-node is-pin${hovered === node.id ? ' is-hover' : ''}${dimmed(node.id) ? ' is-dim' : ''}${movingId === node.id ? ' is-dragging' : ''}`,
-                'data-map-id': node.id,
-                style: { transform: `translate3d(${position.x}px, ${position.y}px, 0)`, width: pinLayout.box.width, height: pinLayout.box.height },
-                onPointerEnter: () => setHovered(node.id),
-                onPointerLeave: () => setHovered((current) => (current === node.id ? null : current)),
-                onPointerDown: (event) => startNodeDrag(event, node.id),
-                onPointerMove: moveNodeDrag,
-                onPointerUp: endNodeDrag,
-                onPointerCancel: endNodeDrag,
-                onClick: (event) => {
-                  event.stopPropagation();
-                  if (suppressClickRef.current) return;
-                  jumpToPassage(pinById.get(node.id));
-                },
-                'aria-label': node.text.slice(0, 120),
-              },
-              h('b', null, excerpt),
-              node.tags.length > 0
-                ? h('span', null, node.tags.slice(0, 2).map((tag) => `#${tag}`).join(' '))
-                : h('span', null, '无标签'),
-            );
-          })
-        : mapNodes.map((node) => {
-            const position = positionOf(node.id);
-            if (!position) return null;
-            return h(
-              'div',
-              {
-                key: node.id,
-                className: `dsh-pins-map-node is-conversation${dimmed(node.id) ? ' is-dim' : ''}${movingId === node.id ? ' is-dragging' : ''}`,
-                'data-current': node.id === sessionId ? '' : undefined,
-                'data-map-id': node.id,
-                onPointerEnter: () => setHovered(node.id),
-                onPointerLeave: () => setHovered((current) => (current === node.id ? null : current)),
-                onPointerDown: (event) => startNodeDrag(event, node.id),
-                onPointerMove: moveNodeDrag,
-                onPointerUp: endNodeDrag,
-                onPointerCancel: endNodeDrag,
-                style: { transform: `translate3d(${position.x}px, ${position.y}px, 0)`, width: mapLayout.box.width, height: mapLayout.box.height },
-                onClick: (event) => {
-                  event.stopPropagation();
-                  if (suppressClickRef.current) return;
-                  drillInto(node.id);
-                },
-                'aria-label': `${node.title || node.id}，固定 ${node.pinCount} 条`,
-              },
-              h('b', null, node.title || '未命名对话'),
-              h('span', null, `固定 ${node.pinCount} 条`),
-            );
-          });
-      return h(
-        'div',
-        { className: 'dsh-pins-map' },
-        h('div', { className: 'dsh-pins-map-head' }, ...head),
-        h(
-          'div',
           {
-            ref: bodyRef,
-            className: 'dsh-pins-map-body',
-            'data-dragging': dragging ? '' : undefined,
-            onPointerDown,
-            onPointerMove,
-            onPointerUp: endDrag,
-            onPointerCancel: endDrag,
+            key: conv.id,
+            className: `dsh-pins-map-conv-card${current ? ' is-current' : ''}`,
+            role: 'button',
+            tabIndex: 0,
+            'data-map-conv': conv.id,
+            'aria-label': `${conv.title || '未命名对话'}，${conv.pinCount} 条片段${relation ? `，${relation.count} 个关联对话` : ''}`,
+            ...mapFocusAttrs('hover', { kind: 'conversation', id: conv.id }),
           },
+          h('div', { className: 'dsh-pins-map-conv-title' }, conv.title || '未命名对话'),
           h(
             'div',
-            {
-              ref: worldRef,
-              className: 'dsh-pins-map-world',
-              style: { width: world.width, height: world.height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` },
-            },
-            h(
-              'svg',
-              { className: 'dsh-pins-map-edges', width: world.width, height: world.height, 'aria-hidden': 'true' },
-              edges,
-            ),
-            cards,
-            pinGraph && pinLayout
+            { className: 'dsh-pins-map-conv-meta' },
+            h('span', { className: 'dsh-pins-map-pins-label' }, `${current ? '当前 · ' : ''}${conv.pinCount} 条片段`),
+            relation
               ? h(
-                  'div',
+                  'button',
                   {
-                    className: 'dsh-pins-map-node is-center',
-                    style: {
-                      transform: `translate3d(${pinLayout.center.x}px, ${pinLayout.center.y}px, 0)`,
-                      width: pinLayout.center.width,
-                      height: pinLayout.center.height,
-                    },
-                    onClick: () => openConversation(focus),
-                    role: 'button',
-                    'aria-label': '打开这个对话',
+                    type: 'button',
+                    className: 'dsh-pins-map-badge-btn',
+                    title: relation.title,
+                    ...mapFocusAttrs('pin', { kind: 'conversation', id: conv.id }),
                   },
-                  h('b', null, focusTitle),
-                  h('span', null, `${pinGraph.nodes.length} 条固定`),
-                  h('span', { className: 'dsh-pins-map-open' }, '打开对话 →'),
+                  `↔ ${relation.count}`,
                 )
               : null,
           ),
+        );
+      };
+
+      const renderProjectBlock = (block) => {
+        const isFolded = folded.projects.has(block.id);
+        const visible = isFolded ? [] : block.conversations.slice(0, shownFor(block.id));
+        const hidden = block.conversations.length - visible.length;
+        const relation = projectRelationInfo(block.id);
+        const hasCurrent = block.conversations.some((conv) => conv.id === sessionId);
+        const focus = { kind: 'project', id: block.id };
+        return h(
+          'section',
+          {
+            key: block.id,
+            className: `dsh-pins-map-block${isFolded ? ' is-folded' : ''}`,
+            'data-map-block': block.id,
+            'data-map-color': block.color,
+            style: { '--dsh-pins-map-color': block.color },
+          },
+          h(
+            'div',
+            { className: 'dsh-pins-map-block-head', title: block.path || block.title, ...mapFocusAttrs('hover', focus) },
+            h('span', { className: 'dsh-pins-map-color', 'aria-hidden': 'true' }),
+            h(
+              'div',
+              { className: 'dsh-pins-map-block-title-wrap' },
+              h(
+                'div',
+                { className: 'dsh-pins-map-block-title' },
+                h('span', { className: 'dsh-pins-map-block-title-text' }, block.title),
+                hasCurrent ? h('span', { className: 'dsh-pins-map-current' }, '当前') : null,
+              ),
+              h(
+                'div',
+                { className: 'dsh-pins-map-block-meta' },
+                `${isFolded ? '已折叠 · ' : ''}${block.conversations.length} 个对话 · ${block.totalPins} 条片段`,
+              ),
+            ),
+            relation
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsh-pins-map-chip',
+                    title: relation.title,
+                    ...mapFocusAttrs('pin', focus),
+                  },
+                  `↔ ${relation.count} 个项目 · ${relation.weight} 条总结`,
+                )
+              : null,
+            h('button', { type: 'button', className: 'dsh-pins-map-port', hidden: true }),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dsh-pins-map-fold',
+                'aria-label': `${isFolded ? '展开' : '折叠'} ${block.title}`,
+                title: isFolded ? '展开' : '折叠',
+              },
+              isFolded ? '▸' : '▾',
+            ),
+          ),
+          isFolded
+            ? null
+            : h(
+                'div',
+                { className: 'dsh-pins-map-block-body' },
+                h(
+                  'div',
+                  { className: 'dsh-pins-map-card-grid' },
+                  visible.map(renderConversationCard),
+                  hidden > 0
+                    ? h(
+                        'button',
+                        { type: 'button', className: 'dsh-pins-map-load-more', 'data-map-more': block.id },
+                        h('span', { className: 'dsh-pins-map-load-label' }, `还有 ${hidden} 个对话`),
+                        h('span', { className: 'dsh-pins-map-load-port', hidden: true }),
+                      )
+                    : null,
+                ),
+              ),
+        );
+      };
+
+      const renderPinCard = (pin, block) => {
+        const copies = tagModel?.copies.get(pin.id) ?? [];
+        const text = String(pin.text ?? pin.anchor?.rawQuote ?? '');
+        const badge = copies.length > 1
+          ? h(
+              'button',
+              {
+                type: 'button',
+                className: 'dsh-pins-map-badge-btn',
+                title: `同一片段出现在 ${copies.length} 个标签块；点一下钉住同源线`,
+                ...mapFocusAttrs('pin', { kind: 'pin', id: pin.id, tag: block.id }),
+              },
+              `同源 ×${copies.length}`,
+            )
+          : null;
+        return h(
+          'div',
+          {
+            key: pin.id,
+            className: 'dsh-pins-map-pin-card',
+            role: 'button',
+            tabIndex: 0,
+            title: pinHoverTitle(pin),
+            'data-map-pin': pin.id,
+            'data-map-tag': block.id,
+            'aria-label': `${text.slice(0, 120) || '（无正文）'}，${block.label}`,
+            ...mapFocusAttrs('hover', { kind: 'pin', id: pin.id, tag: block.id }),
+          },
+          h('div', { className: 'dsh-pins-map-pin-text' }, text),
+          h(
+            'div',
+            { className: 'dsh-pins-map-pin-meta' },
+            h('span', { className: 'dsh-pins-map-pin-tag' }, block.label),
+            badge,
+          ),
+        );
+      };
+
+      const renderTagBlock = (block) => {
+        const isFolded = folded.tags.has(block.id);
+        const visibleIds = isFolded ? [] : block.pinIds.slice(0, shownFor(block.id));
+        const hidden = block.pinIds.length - visibleIds.length;
+        const relation = tagRelationInfo(block.id);
+        const focus = { kind: 'tag', id: block.id };
+        return h(
+          'section',
+          {
+            key: block.id,
+            className: `dsh-pins-map-block${isFolded ? ' is-folded' : ''}`,
+            'data-map-block': block.id,
+            'data-map-color': block.color,
+            style: { '--dsh-pins-map-color': block.color },
+          },
+          h(
+            'div',
+            { className: 'dsh-pins-map-block-head', ...mapFocusAttrs('hover', focus) },
+            h('span', { className: 'dsh-pins-map-color', 'aria-hidden': 'true' }),
+            h(
+              'div',
+              { className: 'dsh-pins-map-block-title-wrap' },
+              h('div', { className: 'dsh-pins-map-block-title' }, h('span', { className: 'dsh-pins-map-block-title-text' }, block.label)),
+              h(
+                'div',
+                { className: 'dsh-pins-map-block-meta' },
+                `${isFolded ? '已折叠 · ' : ''}${block.pinIds.length} 条片段`,
+              ),
+            ),
+            relation
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsh-pins-map-chip',
+                    title: relation.title,
+                    ...mapFocusAttrs('pin', focus),
+                  },
+                  `↔ ${relation.count} 个标签`,
+                )
+              : null,
+            h('button', { type: 'button', className: 'dsh-pins-map-port', hidden: true }),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dsh-pins-map-fold',
+                'aria-label': `${isFolded ? '展开' : '折叠'} ${block.label}`,
+                title: isFolded ? '展开' : '折叠',
+              },
+              isFolded ? '▸' : '▾',
+            ),
+          ),
+          isFolded
+            ? null
+            : h(
+                'div',
+                { className: 'dsh-pins-map-block-body' },
+                h(
+                  'div',
+                  { className: 'dsh-pins-map-card-grid' },
+                  visibleIds.map((pinId) => {
+                    const pin = tagModel?.pinById.get(pinId);
+                    return pin ? renderPinCard(pin, block) : null;
+                  }),
+                  hidden > 0
+                    ? h(
+                        'button',
+                        { type: 'button', className: 'dsh-pins-map-load-more', 'data-map-more': block.id },
+                        h('span', { className: 'dsh-pins-map-load-label' }, `还有 ${hidden} 条片段`),
+                        h('span', { className: 'dsh-pins-map-load-port', hidden: true }),
+                      )
+                    : null,
+                ),
+              ),
+        );
+      };
+
+      apiRef.current = {
+        pointerOver(event) {
+          if (dragRef.current) return;
+          const target = event.target instanceof Element ? event.target : null;
+          const element = target?.closest?.('[data-map-hover-kind]');
+          if (!element) return;
+          const focus = mapReadFocus(element, 'hover');
+          if (!focus) return;
+          // Re-entering the active card cancels a pending leave, but entering another
+          // card must not cancel the old hover's fallback: if the new card never
+          // matures (the pointer keeps moving), the old highlight still has to go.
+          if (sameMapFocus(focus, hoverRef.current)) {
+            pendingHoverRef.current = null;
+            window.clearTimeout(hoverTimerRef.current);
+            hoverTimerRef.current = 0;
+            window.clearTimeout(hoverClearTimerRef.current);
+            hoverClearTimerRef.current = 0;
+            return;
+          }
+          if (sameMapFocus(focus, pendingHoverRef.current)) return;
+          pendingHoverRef.current = focus;
+          window.clearTimeout(hoverTimerRef.current);
+          hoverTimerRef.current = window.setTimeout(() => {
+            const api = apiRef.current;
+            if (!api) return;
+            api.activateHover(focus);
+          }, MAP_HOVER_DELAY);
+        },
+        activateHover(focus) {
+          if (dragRef.current) return;
+          pendingHoverRef.current = null;
+          if (sameMapFocus(focus, hoverRef.current) || !focusExists(focus)) return;
+          hoverRef.current = focus;
+          refreshOverlay();
+        },
+        pointerOut(event) {
+          if (dragRef.current) return;
+          const target = event.target instanceof Element ? event.target : null;
+          const element = target?.closest?.('[data-map-hover-kind]');
+          if (!element) return;
+          const focus = mapReadFocus(element, 'hover');
+          if (!focus) return;
+          const toElement = event.relatedTarget instanceof Element ? event.relatedTarget.closest?.('[data-map-hover-kind]') : null;
+          const toFocus = toElement ? mapReadFocus(toElement, 'hover') : null;
+          if (toFocus && sameMapFocus(toFocus, focus)) return;
+          if (sameMapFocus(pendingHoverRef.current, focus)) {
+            pendingHoverRef.current = null;
+            window.clearTimeout(hoverTimerRef.current);
+            hoverTimerRef.current = 0;
+          }
+          // Leaving to another focus also arms a fallback for the old one. The new focus
+          // only becomes active after MAP_HOVER_DELAY; if it never does (the pointer moved
+          // on) the fallback still clears the old mask instead of waiting for a click.
+          if (sameMapFocus(hoverRef.current, focus)) scheduleHoverClear(focus);
+        },
+        pointerMove(event) {
+          if (dragRef.current) return;
+          if (!hoverRef.current && !pendingHoverRef.current) return;
+          const target = event.target instanceof Element ? event.target : null;
+          if (target?.closest?.('[data-map-hover-kind]')) return;
+          // Fallback for missed pointerout: when the pointer is over true empty space,
+          // abandon a pending preview and let the active one leave. A clear already in
+          // flight is left alone so moving across the canvas does not extend it.
+          if (pendingHoverRef.current) {
+            pendingHoverRef.current = null;
+            window.clearTimeout(hoverTimerRef.current);
+            hoverTimerRef.current = 0;
+          }
+          if (hoverRef.current && hoverClearTimerRef.current === 0) scheduleHoverClear(hoverRef.current);
+        },
+        pointerLeave() {
+          if (dragRef.current) return;
+          const hadHover = hoverRef.current !== null;
+          clearHoverTimers();
+          if (!hadHover) return;
+          hoverRef.current = null;
+          refreshOverlay();
+        },
+        pointerDown(event) {
+          if (event.button !== 0 || dragRef.current) return;
+          const target = event.target instanceof Element ? event.target : null;
+          if (!target) return;
+          if (target.closest('button, a, input, textarea, select')) return;
+          const head = target.closest('.dsh-pins-map-block-head');
+          if (head) {
+            startBlockDrag(event, head);
+            return;
+          }
+          if (target.closest('.dsh-pins-map-block')) return;
+          startPan(event);
+        },
+        click(event) {
+          const target = event.target instanceof Element ? event.target : null;
+          if (!target) return;
+          const pinButton = target.closest('[data-map-pin-kind]');
+          if (pinButton) {
+            const focus = mapReadFocus(pinButton, 'pin');
+            if (focus) togglePin(focus);
+            return;
+          }
+          const host = blocksHostRef.current;
+          if (!host || !host.contains(target)) return;
+          const port = target.closest('.dsh-pins-map-port');
+          if (port) {
+            const blockEl = port.closest('[data-map-block]');
+            const blockId = blockEl?.getAttribute('data-map-block') || '';
+            const sourceFocus = mapReadFocus(port, 'hover');
+            hoverRef.current = null;
+            clearHoverTimers();
+            if (sourceFocus) {
+              pinnedRef.current = sourceFocus;
+              setPinned(sourceFocus);
+            }
+            expandBlock(blockId);
+            return;
+          }
+          const more = target.closest('.dsh-pins-map-load-more');
+          if (more) {
+            const blockId = more.getAttribute('data-map-more') || '';
+            const sourceFocus = mapReadFocus(more, 'hover');
+            hoverRef.current = null;
+            clearHoverTimers();
+            if (sourceFocus) {
+              pinnedRef.current = sourceFocus;
+              setPinned(sourceFocus);
+            }
+            loadMoreBlock(blockId);
+            return;
+          }
+          const foldButton = target.closest('.dsh-pins-map-fold');
+          if (foldButton) {
+            toggleFoldForBlock(foldButton.closest('[data-map-block]'));
+            return;
+          }
+          const head = target.closest('.dsh-pins-map-block-head');
+          if (head) {
+            if (suppressHeaderClickRef.current) {
+              suppressHeaderClickRef.current = false;
+              return;
+            }
+            toggleFoldForBlock(head.closest('[data-map-block]'));
+            return;
+          }
+          const conv = target.closest('.dsh-pins-map-conv-card');
+          if (conv) {
+            const convId = conv.getAttribute('data-map-conv');
+            if (convId) {
+              clearHoverTimers();
+              hoverRef.current = null;
+              pinnedRef.current = null;
+              setPinned(null);
+              resetTagPaging();
+              setFocus(convId);
+            }
+            return;
+          }
+          const pinCard = target.closest('.dsh-pins-map-pin-card');
+          if (pinCard) {
+            const pinId = pinCard.getAttribute('data-map-pin');
+            const pin = pinId ? tagModel?.pinById.get(pinId) : null;
+            if (pin) jumpToPassage(pin);
+          }
+        },
+        keyDown(event) {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          const target = event.target instanceof Element ? event.target : null;
+          if (!target || target.closest('button')) return;
+          const card = target.closest('.dsh-pins-map-conv-card, .dsh-pins-map-pin-card');
+          if (card && card === target) {
+            event.preventDefault();
+            card.click();
+          }
+        },
+        wheel(event) {
+          event.preventDefault();
+          if (dragRef.current) return;
+          const body = bodyRef.current;
+          if (!body) return;
+          const rect = body.getBoundingClientRect();
+          const sx = event.clientX - rect.left;
+          const sy = event.clientY - rect.top;
+          const current = viewRef.current;
+          const factor = event.deltaY < 0 ? 1.1 : 0.9;
+          const k = Math.min(2.4, Math.max(0.35, current.k * factor));
+          const ratio = k / current.k;
+          viewRef.current = {
+            k,
+            x: sx - (sx - current.x) * ratio,
+            y: sy - (sy - current.y) * ratio,
+          };
+          applyView();
+          hidePopover();
+        },
+        escape() {
+          if (dragRef.current) {
+            finishDragNow();
+            return;
+          }
+          if (!pinnedRef.current && !hoverRef.current) return;
+          clearHoverTimers();
+          hoverRef.current = null;
+          pinnedRef.current = null;
+          setPinned(null);
+          refreshOverlay();
+        },
+        refreshOverlay,
+      };
+
+      // Every React commit rebuilds the small DOM lookup maps and then lets the imperative
+      // layer redraw. Hover does not get here: it only calls refreshOverlay.
+      React.useLayoutEffect(() => {
+        const host = blocksHostRef.current;
+        const next = { blocks: new Map(), convCards: new Map(), pinCards: new Map(), colors: new Map() };
+        if (host) {
+          for (const element of host.querySelectorAll('[data-map-block]')) {
+            const id = element.getAttribute('data-map-block');
+            next.blocks.set(id, element);
+            next.colors.set(id, element.getAttribute('data-map-color') || '');
+          }
+          for (const element of host.querySelectorAll('[data-map-conv]')) {
+            next.convCards.set(element.getAttribute('data-map-conv'), element);
+          }
+          for (const element of host.querySelectorAll('[data-map-pin]')) {
+            const pinId = element.getAttribute('data-map-pin');
+            const tag = element.getAttribute('data-map-tag');
+            let inner = next.pinCards.get(pinId);
+            if (!inner) {
+              inner = new Map();
+              next.pinCards.set(pinId, inner);
+            }
+            inner.set(tag, element);
+          }
+        }
+        domRef.current = next;
+        if (!dragRef.current) {
+          settleOffsetsAfterLayout();
+          applyOffsets();
+        }
+        if (pinnedRef.current && !focusExists(pinnedRef.current)) {
+          pinnedRef.current = null;
+          setPinned(null);
+        }
+        if (hoverRef.current && !focusExists(hoverRef.current)) {
+          hoverRef.current = null;
+          pendingHoverRef.current = null;
+        }
+        refreshOverlay();
+      });
+
+      React.useLayoutEffect(() => {
+        if (size.width <= 0 || size.height <= 0) return;
+        if (fittedForRef.current === layerKey) return;
+        const host = blocksHostRef.current;
+        if (!host || !host.querySelector('[data-map-block]')) return;
+        fittedForRef.current = layerKey;
+        fitView();
+      }, [layerKey, size.width, size.height, projectModel, tagModel]);
+
+      React.useEffect(() => {
+        const body = bodyRef.current;
+        if (!body) return undefined;
+        const measure = () => setSize({ width: body.clientWidth, height: body.clientHeight });
+        measure();
+        const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+        observer?.observe(body);
+        return () => observer?.disconnect();
+      }, []);
+
+      React.useEffect(() => {
+        const body = bodyRef.current;
+        if (!body) return undefined;
+        const pointerOver = (event) => apiRef.current?.pointerOver(event);
+        const pointerOut = (event) => apiRef.current?.pointerOut(event);
+        const pointerMove = (event) => apiRef.current?.pointerMove(event);
+        const pointerLeave = () => apiRef.current?.pointerLeave();
+        const pointerDown = (event) => apiRef.current?.pointerDown(event);
+        const click = (event) => apiRef.current?.click(event);
+        const keyDown = (event) => apiRef.current?.keyDown(event);
+        const wheel = (event) => apiRef.current?.wheel(event);
+        const onKey = (event) => {
+          if (event.key !== 'Escape') return;
+          const target = event.target;
+          if (target instanceof Element && target.closest('input, textarea, [contenteditable="true"]')) return;
+          apiRef.current?.escape();
+        };
+        body.addEventListener('pointerover', pointerOver);
+        body.addEventListener('pointerout', pointerOut);
+        body.addEventListener('pointermove', pointerMove);
+        body.addEventListener('pointerleave', pointerLeave);
+        body.addEventListener('pointerdown', pointerDown);
+        body.addEventListener('click', click);
+        body.addEventListener('keydown', keyDown);
+        body.addEventListener('wheel', wheel, { passive: false });
+        window.addEventListener('keydown', onKey);
+        return () => {
+          body.removeEventListener('pointerover', pointerOver);
+          body.removeEventListener('pointerout', pointerOut);
+          body.removeEventListener('pointermove', pointerMove);
+          body.removeEventListener('pointerleave', pointerLeave);
+          body.removeEventListener('pointerdown', pointerDown);
+          body.removeEventListener('click', click);
+          body.removeEventListener('keydown', keyDown);
+          body.removeEventListener('wheel', wheel);
+          window.removeEventListener('keydown', onKey);
+          gestureCleanupRef.current?.();
+          gestureCleanupRef.current = null;
+          const state = dragRef.current;
+          if (state?.frame) window.cancelAnimationFrame(state.frame);
+          dragRef.current = null;
+          window.clearTimeout(hoverTimerRef.current);
+          window.clearTimeout(hoverClearTimerRef.current);
+        };
+      }, []);
+
+      React.useEffect(() => {
+        if (pendingChatTarget === '' || pendingChatTarget !== String(sessionId ?? '')) return;
+        pendingChatTarget = '';
+        try {
+          openView?.('chat', '');
+        } catch (error) {
+          console.warn('[dsh-pins] 切换视图失败', error);
+        }
+      }, [sessionId, openView]);
+
+      const empty = layerBlocks.length === 0;
+      const lineLabels = { off: '关', block: '块间', all: '全部' };
+      const lineTitles = {
+        off: '默认关：只在悬停 / 钉住时显示关系线',
+        block: '常显块与块之间的聚合关系：项目间总结 / 标签间共享片段',
+        all: '常显所有可见的个体关系：对话间总结 / 同一片段副本',
+      };
+      const head = h(
+        'div',
+        { className: 'dsh-pins-map-head' },
+        focus === null
+          ? [
+              h('b', { key: 'title' }, '片段地图'),
+              h('span', { key: 'count', title: '连接按对话对计数；同一对对话之间可能有多条总结，权重在悬停线与块头徽标里' }, `${projectModel.blocks.length} 个项目 · ${projectModel.graph.nodes.length} 个对话 · ${projectModel.graph.edges.length} 条连接`),
+              projectModel.graph.oversized > 0
+                ? h(
+                    'span',
+                    { key: 'oversized', className: 'dsh-pins-map-badge', title: '覆盖对话太多的总结不画边，避免盖住别的关系' },
+                    `另有 ${projectModel.graph.oversized} 条多对话总结`,
+                  )
+                : null,
+            ]
+          : [
+              h(
+                'button',
+                {
+                  key: 'back',
+                  type: 'button',
+                  className: 'dsh-pins-map-tool',
+                  onClick: () => {
+                    clearHoverTimers();
+                    hoverRef.current = null;
+                    pinnedRef.current = null;
+                    setPinned(null);
+                    resetTagPaging();
+                    setFocus(null);
+                  },
+                },
+                '← 全部对话',
+              ),
+              h('b', { key: 'title' }, focusTitle),
+              h('span', { key: 'count' }, `${layerBlocks.length} 个标签块 · ${focusPins.length} 条片段`),
+              h(
+                'button',
+                { key: 'open', type: 'button', className: 'dsh-pins-map-tool', onClick: () => openConversation(focus) },
+                '打开对话 →',
+              ),
+            ],
+        pinned
+          ? h('span', { key: 'pinned', className: 'dsh-pins-map-badge dsh-pins-map-pinned', title: '按 Esc 或点空白处解除钉住' }, '已钉住 · Esc 解除')
+          : null,
+        h('span', { key: 'spacer', className: 'dsh-pins-map-spacer' }),
+        h(
+          'div',
+          { key: 'line', className: 'dsh-pins-map-seg', role: 'group', 'aria-label': '关系线显示' },
+          h('span', { className: 'dsh-pins-map-seg-label' }, '关系线'),
+          ['off', 'block', 'all'].map((option) =>
+            h(
+              'button',
+              {
+                key: option,
+                type: 'button',
+                className: 'dsh-pins-map-seg-btn',
+                'data-on': lineMode === option ? '' : undefined,
+                title: lineTitles[option],
+                onClick: () => setLineMode(option),
+              },
+              lineLabels[option],
+            ),
+          ),
+        ),
+        h(
+          'button',
+          {
+            key: 'arrange',
+            type: 'button',
+            className: 'dsh-pins-map-tool',
+            title: '清空块拖动偏移，回到默认排布',
+            onClick: () => {
+              finishDragNow();
+              offsetsRef.current.clear();
+              applyOffsets();
+              refreshOverlay();
+            },
+          },
+          '整理',
+        ),
+        h('button', { key: 'fit', type: 'button', className: 'dsh-pins-map-tool', onClick: fitView }, '适应窗口'),
+        h(
+          'button',
+          {
+            key: 'reset',
+            type: 'button',
+            className: 'dsh-pins-map-tool',
+            title: '回到 1:1（保留块偏移）',
+            onClick: () => {
+              finishDragNow();
+              viewRef.current = { k: 1, x: 0, y: 0 };
+              applyView();
+              hidePopover();
+            },
+          },
+          '重置',
+        ),
+      );
+
+      return h(
+        'div',
+        { className: 'dsh-pins-map' },
+        head,
+        h(
+          'div',
+          { ref: bodyRef, className: 'dsh-pins-map-body' },
+          empty
+            ? h(
+                'div',
+                { className: 'dsh-pins-map-empty' },
+                focus === null
+                  ? [
+                      h('b', { key: 'b' }, '还没有可以连起来的片段'),
+                      h('p', { key: 'p' }, '在对话里固定几段文字后，这里会按项目把对话排成块。'),
+                    ]
+                  : [
+                      h('b', { key: 'b' }, '这个对话现在没有固定片段'),
+                      h('p', { key: 'p' }, '回到全部对话，或者先在对话里固定几段。'),
+                    ],
+              )
+            : h(
+                'div',
+                { ref: worldRef, className: 'dsh-pins-map-world' },
+                h('svg', { ref: edgeRef, className: 'dsh-pins-map-edges', 'aria-hidden': 'true' }),
+                h(
+                  'div',
+                  { ref: blocksHostRef, className: 'dsh-pins-map-blocks' },
+                  h(
+                    'div',
+                    { className: 'dsh-pins-map-block-grid' },
+                    focus === null
+                      ? projectModel.blocks.map((block) => renderProjectBlock(block))
+                      : layerBlocks.map((block) => renderTagBlock(block)),
+                  ),
+                ),
+              ),
+          h('div', { ref: popRef, className: 'dsh-pins-map-pop' }),
           pending
             ? h(
                 'div',
@@ -10316,22 +11735,13 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
                 h('span', null, '历史消息需要一点时间加载'),
               )
             : null,
-          popover
-            ? h(
+          empty
+            ? null
+            : h(
                 'div',
-                { className: 'dsh-pins-map-pop', style: { left: popover.left, top: popover.top } },
-                h('b', null, popover.node.text.replace(/\s+/g, ' ').trim().slice(0, 120) || '（无正文）'),
-                h(
-                  'div',
-                  { className: 'dsh-pins-map-pop-meta' },
-                  popover.node.tags.length > 0
-                    ? popover.node.tags.slice(0, 6).map((tag) => h('span', { key: tag }, `#${tag}`))
-                    : h('span', null, '无标签'),
-                  popover.node.block !== 'prose' ? h('span', null, popover.node.block) : null,
-                ),
-                h('div', { className: 'dsh-pins-map-pop-hint' }, '点击跳到原文'),
-              )
-            : null,
+                { className: 'dsh-pins-map-hint' },
+                '悬停看关联 · 点 ↔ / 同源徽标钉住 · Esc / 空白解除（无钉住时返回） · 拖块头 · 空白平移 · 滚轮缩放',
+              ),
         ),
       );
     }
