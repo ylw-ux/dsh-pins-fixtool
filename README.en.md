@@ -97,7 +97,7 @@ Select text in the conversation; an action bar appears above the selection:
 - `#` / `❞` / `⧉` / `✕` on a card: edit tags / quote into the composer / copy the raw text / unpin
 
 > **DSH 0.2.2 ships its own selection toolbar, 「引用文本」 (Quote text).** Both are shown by default: the host's above the selection, this plugin's below it (pin / tag / quote live on the lower one).
-> To keep only one, go to **Settings → Plugins → Pinned passages › Selection toolbar**.
+> To keep only one, go to **Settings → Pinned passages › Selection toolbar** (on DSH 0.2.x: **Settings → Plugins → Pinned passages**); on DSH 0.3 the same page is also available from **More → Browse more plugins → dsh-pins → Configure** in the left sidebar.
 
 - **Overlapping selections merge**: a selection that intersects a filed passage is merged into it (span and tags are unioned); touching ends stay two passages; a selection contained in an existing one only gets a notice; pinning exactly the same span again unpins it. See section 9
 
@@ -162,7 +162,7 @@ Either way the passage really reaches the model, and never expires afterwards.
 
 ### 6. Settings: bars, shortcut, storage
 
-**Settings → Plugins → Pinned passages**.
+**Settings → Pinned passages** (on DSH 0.2.x: **Settings → Plugins → Pinned passages**); on DSH 0.3 the same page is also available from **More → Browse more plugins → dsh-pins → Configure** in the left sidebar.
 
 **Selection toolbar** (one of three) — DSH 0.2.2 added its own 「引用文本」, and the two would claim the same spot:
 

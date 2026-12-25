@@ -15702,12 +15702,53 @@ h(SettingHead, {
         }
       }
 
-      // 设置 → 插件 → 固定片段：只读的占用统计。
+      // 设置页的入口。
       //
-      // `settings.plugins.tab` is declared by the Plugins settings **section**, so it exists
-      // only while that section is mounted — hence `slots.inject`, like every other
-      // contribution here. If the settings plugin package is disabled the tab simply is not
-      // offered; nothing else in the plugin depends on it.
+      // DSH 0.3 把插件管理从「设置 → 插件」挪到了左侧栏的「更多 → 浏览更多插件」。
+      // `settings.section` 是 0.3 的设置分区：它会出现在设置导航里，也会被插件页按
+      // 注册模块（本包的模块名是 `dsh-pins`）认领，挂到 dsh-pins 的插件行/详情上，
+      // 所以用户从「更多 → 浏览更多插件」打开 dsh-pins 后也能进入这个页面。
+      if (slots && typeof slots.inject === 'function' && typeof slots.register === 'function') {
+        try {
+          own(
+            slots.inject('settings.section', () =>
+              slots.register(
+                { name: 'settings.section', id: PKG, order: 40, label: '固定片段' },
+                (props) => h(StorageSettingsTab, { context, close: props?.close }),
+              ),
+            ),
+          );
+        } catch (error) {
+          console.error('[dsh-pins] 设置分区注册失败', error);
+        }
+      }
+
+      // 插件管理页（0.3 左侧栏「更多 → 浏览更多插件」）里这一行的配置页。插件管理按
+      // `<包名>#<row id>` 找 row config；它优先于 settings.section 的自动认领，因此
+      // 无论宿主是否把 settings.section 的 module 认成 `dsh-pins`，dsh-pins 这一行都
+      // 有「配置」入口，点进去就是同一个设置页。页面里仍然保留 settings.section，
+      // 所以正常设置导航中也有一份。
+      if (slots && typeof slots.inject === 'function' && typeof slots.register === 'function') {
+        try {
+          own(
+            slots.inject('plugins.row.config', () =>
+              slots.register(
+                { name: 'plugins.row.config', key: `${PKG}#${PKG}` },
+                (props) => {
+                  if (props?.view === 'summary') return h('span', null, '固定片段：选区浮条、模型、提示词、备份与恢复');
+                  if (props?.view !== 'page') return null;
+                  return h(StorageSettingsTab, { context, close: props?.close });
+                },
+              ),
+            ),
+          );
+        } catch (error) {
+          console.error('[dsh-pins] 插件行配置页注册失败', error);
+        }
+      }
+
+      // 旧宿主（0.2.x）的「设置 → 插件」页签。0.3 已移除这个 slot；保留注册是为了
+      // 不让旧版用户丢失设置入口，新宿主上它不会出现，也不会和上面的 settings.section 重复。
       if (slots && typeof slots.inject === 'function' && typeof slots.register === 'function') {
         try {
           own(
@@ -15719,7 +15760,7 @@ h(SettingHead, {
             ),
           );
         } catch (error) {
-          console.error('[dsh-pins] 设置页注册失败', error);
+          console.error('[dsh-pins] 旧版设置页注册失败', error);
         }
       }
 

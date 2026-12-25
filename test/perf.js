@@ -87,6 +87,12 @@ check('拖块时邻居在同一帧被带动并重画', /for \(const neighbor of 
 check('手势结束后提交偏移并恢复实时位置', map.includes('if (!dragRef.current) {') && map.includes('applyOffsets();') && map.includes('offsetsRef.current.set(state.offsetKey'));
 check('拖放落点先经过块级防重叠（找不到空位回退原偏移）', map.includes('resolveBlockDrop(state)') && map.includes('settleBlockPosition(') && map.includes('const committed = offsetsRef.current.get(state.offsetKey)'));
 check('布局变化后会重新避让已有偏移', map.includes('settleOffsetsAfterLayout();') && map.includes('function settleOffsetsAfterLayout()'));
+check(
+  '设置入口适配 DSH 0.3：settings.section + 插件行配置，并保留 0.2 旧页签',
+  src.includes("slots.inject('settings.section'") &&
+    src.includes("slots.inject('plugins.row.config'") &&
+    src.includes("slots.inject('settings.plugins.tab'"),
+);
 check('弹簧用解析解（帧率无关）', /const wd = omega \* Math\.sqrt\(1 - zeta \* zeta\)/.test(src));
 check(
   '邻居位移是纯视觉量且有归零分支',
