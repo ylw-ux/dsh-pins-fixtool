@@ -8,41 +8,31 @@
 
 A Web UI plugin for [DeepSeek Harness](https://github.com/deepseek-ai). What gets lost while reading a long reply is *where was I, and which sentences actually mattered* — select, pin, come back. That is the whole of it.
 
-## What's new: 1.4.0 (2026-12-23)
+## What's new: 1.4.1 (2026-12-26)
 
-**This release covers two main lines: selection becomes a batch workspace across the whole pin wall (select-all and three batch actions), and the fragment map is rebuilt as two block layers — projects globally, tags when drilled in — with edges hidden until hover or pin.**
+**Saved summaries are now editable, and the plugin settings entry catches up with DSH 0.3.**
 
-### Selection and batch actions
-
-| Change | What it does |
-|---|---|
-| **Select all per conversation** | Every conversation header in 「全部」 gets a checkbox: one click selects that conversation's visible pins (and enters selection mode), a second click clears it; partially selected shows 「–」; it works while the group is folded |
-| **Selection in both list views** | 「本对话」 and 「全部」 both offer 「选择」; the selection bar has select-all / clear-all over the current search + tag filter, a selected count, and a `N 条不在当前视图` note; switching between the two list views keeps the ticks (going to summaries clears them) |
-| **Batch tag** | Add one tag to every selected pin: type a new tag or pick an existing one; pins that already have it are skipped and reported; one storage write |
-| **Batch quote** | Inserts every selected pin into the current composer in tick order, each with its own origin line; one confirmation, many quote blocks; falls back to the clipboard with a notice when there is no composer |
-| **Batch unpin** | Removes every selected pin after a confirmation that lists each source and excerpt; the transcript is untouched; one commit |
-| **Confirmation dialogs** | All three batch actions open a confirmation first: which pins, where they come from, excerpts; live add/skip counts for tags, total characters for quotes, an irreversible-action warning for unpin; Esc / backdrop cancel |
-| **Fix along the way** | Quoting a single card from another conversation in 「全部」 used to fail because the target conversation was resolved wrongly; it now lands in the current composer like batch quote, with the origin line naming its own conversation |
-
-### Fragment map
+### Summaries: edit and titles
 
 | Change | What it does |
 |---|---|
-| **Project blocks** | Pinned conversations are grouped by the host's Workspaces; without a workspace service the map falls back to `cwd`, with `未分组` and `原会话不在本机` as their own blocks; an empty workspace creates no block |
-| **Three-column block grid** | Project blocks run three across while cards inside a block stay two-up; each block starts with 6 conversations (2×3); `还有 N 个对话` reveals the next batch; the current conversation always sorts first; block headers fold; the old silent 40-conversation cap is gone |
-| **Larger initial framing** | The auto-fit ceiling moves from 1.05 to 1.3, with block width and type sizes adjusted; on a wide window the map fills more of the width and opens with larger, clearer text |
-| **Edges off by default** | Top control `关系线：关 / 块间 / 全部`; lines appear after a ~160ms hover or when a `↔` / block-header badge is pinned, and stay after the pointer leaves; Esc or clicking empty space releases. Unrelated blocks and cards fade |
-| **Hidden endpoints** | When the target is behind pagination the line ends on the target block's `还有 N 个对话` tile; when the target block is folded it ends on a header port with the count and names. Clicking the port expands the target and pins the source |
-| **Tag blocks** | The drill layer no longer has a centre conversation card. Pins are grouped by tag, most-used first, `未打标签` last. A multi-tag pin has a full copy in every tag block, with a `同源 ×n` badge and linked highlighting; hovering a tag block header shows shared-pin counts between tags |
-| **Block colours** | Eight swatches plus neutral grey for `未打标签` / `原会话不在本机`; the same block keeps its color across reloads, adjacent blocks never share one, and colors may repeat. Headers, card strips, badges, ports and hover lines inherit the block color |
-| **Whole-block drag** | Drag a block by its header; cards stay put inside it. Dragging shows that block's relations and gently nudges neighbours. On release the block avoids overlap with its actual box, returning to its previous offset when no clear spot is found. Existing offsets re-settle when paging, folding or expanding changes block heights. Offsets, paging and folding stay in memory; no new storage keys |
-| **Handfeel and cost** | Hover, pin, block drag, pan and zoom write DOM/SVG and refs directly, with no React re-render; drag and pan run on rAF and base lines redraw only after the gesture; grouping recomputes only when data changes |
-| **Reliable hover exit** | Leaving a card, briefly crossing another card, moving to empty space or leaving the map all clear the hover mask; a transient hoverable no longer leaves the old state stuck. `pointermove` / `pointerleave` backstops and fades are quicker |
-| **One check command** | `npm run check`: 29 steps / 26 probes (new `test/batch.js` 32 checks, `test/map-blocks.js` 33 checks) |
+| **Edit a saved summary** | Open a summary → 「编辑」: change both its title and Markdown body. The body editor shows the raw Markdown and does not render as you type; 「预览修改后内容」 renders a snapshot of the current draft on demand (further edits hide it); 「保存修改 / 取消」 |
+| **Titles are plain single-line text** | No Markdown needed: saving removes common Markdown shells (`#`, `**`, `>`, and so on); a blank title falls back to the first body line. Titles still render bold in the UI |
+| **The default prompt asks for a title line** | The new default asks the AI for a plain-text title on the first line with no Markdown, a blank line, then the body. Settings that saved the old built-in default upgrade automatically; custom prompts stay untouched |
+| **A reply's title line is split off** | When the first line of a model or pasted reply looks like a title, it is stored as the title and no longer repeated in the body. If the model did not follow the format and opened with an ordinary sentence, that sentence stays in the body |
+| **Regenerate** | Updates both title and body from the new reply, leaving no stale title on fresh content |
 
-**Compatibility**: the data format and storage keys are unchanged; backups from 1.3.0 and earlier import directly. The map needs the host's `conversation.view` slot; on older hosts the tab simply does not appear, and nothing else is affected. Project blocks use the host's `workspaces` when available, fall back to `cwd`, and never write a new field.
+### DSH 0.3 settings entry
 
-> Earlier, 1.3.0 turned what you have read into assets (merged pins, the fragment map, summary search); 1.2.0 made your data portable (JSON backup and restore).
+| Change | What it does |
+|---|---|
+| **Settings section** | Adds a `settings.section` entry: 「固定片段」 appears in the settings navigation |
+| **Sidebar plugin page** | Adds a `plugins.row.config` entry: **More → Browse more plugins → dsh-pins → Configure** opens the same settings page |
+| **Older hosts** | The DSH 0.2.x 「设置 → 插件 → 固定片段」 tab registration stays; new hosts do not have that old slot, so nothing is shown twice |
+
+**Compatibility**: the data format and storage keys are unchanged; backups from 1.4.0 and earlier import directly. The settings entry is adapted to DSH `0.3.0-rc.4`; older hosts (including 0.2.2-rc.5) keep the old settings page. `npm run check`: 29 steps / 26 probes.
+
+> Earlier, 1.4.0 turned selection into a batch workspace across the pin wall and rebuilt the fragment map (batch tags / quote / unpin, project and tag block grids, edges shown only on hover or pin); 1.3.0 turned what you have read into assets (merged pins, the fragment map, summary search); 1.2.0 made your data portable (JSON backup and restore).
 
 ## Install
 
@@ -268,6 +258,8 @@ The 「总结」 view generates and reviews summaries; the generation flow is in
 
 - **Search**: title, body, source conversation names and excerpts all match; multiple terms are AND; the count shows hits / total, and an empty result offers 「清除搜索」
 - **Action row**: fixed in the panel header — 「新建总结」 on the left, the count on the right; it does not scroll away with the list
+- **Edit**: open a summary, then click 「编辑」 to change its title and raw Markdown body. The body editor does not render while typing; 「预览修改后内容」 renders a preview snapshot on demand. Saving or cancelling returns to the view
+- **Title**: shown bold in the UI; the default prompt asks the AI for a plain-text title on the first line, saving strips common Markdown decoration, and the title can also be edited by hand
 - Export currently covers pins only; exporting summaries is not implemented (the summaries view refuses explicitly instead of exporting the wrong thing)
 
 ### 12. Multi-select and batch actions
@@ -312,9 +304,11 @@ Selection mode is no longer only for summaries: both pin views can enter it.
 
 ## Compatibility
 
-Verified on: **DSH `0.2.2-rc.5` · Node `24.14.1` · pnpm `12.6.0`** (1.0.3 and earlier were verified on `0.2.0-rc.2`).
+Verified on: **DSH `0.3.0-rc.4`** (settings entry adaptation) and **DSH `0.2.2-rc.5`** (1.4.0 and earlier) · Node `24.14.1` · pnpm `12.6.0` (1.0.3 and earlier were verified on `0.2.0-rc.2`).
 
 **Since DSH `0.2.2`** the host ships its own selection toolbar, 「引用文本」. This plugin is adapted: by default it yields the band above the selection and places itself below it, and the settings can make either one the only one. The host surface is recognised through its public `data-text-interaction-surface` attribute rather than an internal class name — if the host changes that, this plugin simply behaves as if there were no host toolbar and falls back to its old placement.
+
+**Since DSH `0.3`** the old 「设置 → 插件」 tab slot is gone and plugin management moved to 「更多 → 浏览更多插件」 in the left sidebar. This plugin registers both the new `settings.section` / `plugins.row.config` entries and the old `settings.plugins.tab`: on 0.3 the settings page opens from the settings navigation and from the dsh-pins row on the plugin page, while 0.2.x keeps the original tab.
 
 **Backward compatible**: builds before `0.2.2` work too, with no loss of features. When no host toolbar is found the bar is placed the old way; on an older build the 「host toolbar only」 mode simply hides this plugin's bar (see the table under What's new).
 

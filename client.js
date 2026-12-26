@@ -3582,6 +3582,16 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
 .summary-paste{min-height:180px;resize:vertical;line-height:1.6}
 .summary-modal.is-paste{height:auto;max-height:min(84vh,860px)}
 .summary-modal.is-paste .summary-paste{flex:1 1 auto}
+.summary-modal.is-edit{height:auto;max-height:min(86vh,900px)}
+.summary-modal.is-edit .summary-paste{flex:1 1 auto}
+.summary-edit-preview{display:flex;flex-direction:column;gap:4px;flex:0 1 auto;min-height:0;max-height:38vh;
+  overflow:auto;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);
+  border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-2)}
+.summary-edit-preview .summary-title{font-size:var(--dsw-font-xs-strong-13);color:var(--dsw-alias-label-primary);
+  overflow-wrap:anywhere}
+.summary-edit-preview .summary-body{flex:none;min-height:0;overflow:visible}
+.summary-edit-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.summary-edit-spacer{flex:1 1 auto}
 
 /* Batch confirmation dialog: lives in shell.overlay, outside .dsh-pins-root. */
 .batch-backdrop{position:fixed;inset:0;z-index:9100;display:flex;align-items:center;justify-content:center;
@@ -3806,8 +3816,8 @@ html[data-dsh-pins-bar-mode="pins"] [data-text-interaction-surface]{visibility:h
 .note-x:hover,.note-x:focus-visible{opacity:1}
 .dsh-pins-note .note-x:focus-visible,.dsh-pins-root .note .note-x:focus-visible{
   outline:none;box-shadow:0 0 0 2px var(--dsw-alias-bg-layer-1),0 0 0 4px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary))}
-/* 设置 → 插件 → 固定片段。This page renders in the settings shell, outside
-   .dsh-pins-root, so it carries its own prefix. Read-only: nothing here writes. */
+/* 固定片段设置页：设置导航与插件页都渲染它，位于 .dsh-pins-root 之外，
+   所以自带前缀。 */
 .dsh-pins-settings{display:flex;flex-direction:column;gap:10px;max-width:560px;
   color:var(--dsw-alias-label-primary);font-size:var(--dsw-font-xxs-12-font-size,12px);
   line-height:var(--dsw-font-xxs-12-line-height,18px)}
@@ -5804,7 +5814,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      * `test/version-sync.js` asserts it equals `package.json`, because this constant cannot be
      * read from the package at runtime (the browser half has no `require` for it).
      */
-    const PLUGIN_VERSION = '1.4.0';
+    const PLUGIN_VERSION = '1.4.1';
     /** Schema identity: a file without it is not ours, whatever else it contains. */
     const BACKUP_FORMAT = 'dsh-pins-backup';
     /** Bumped only when the meaning of an existing field changes. */
@@ -6798,6 +6808,28 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 
 要求：
 1. **只使用下面的片段**，不要引入片段之外的事实、常识补充或猜测。
+2. 第一行只写一个概括全文主题的短标题；不要用 Markdown 修饰这个标题（不要 #、**、> 等），也不要写"标题："这类前缀。
+3. 空一行后从第三行开始写正文，正文用 Markdown：先一段 2-3 句的概览，再按主题分点；每个要点末尾用 [来源 n] 标注依据。
+4. 片段可能零散、重复或互相矛盾：合并重复，矛盾处并列说明，不要替我裁决。
+5. 保留关键细节（数字、条件、结论），删掉寒暄与过程性废话。
+6. 如果片段不足以支撑某个结论，直接写"材料不足"，不要补全。
+7. 不要输出"好的""以下是总结"这类开场白；第一行就是标题，第二行留空，第三行开始正文。
+
+下面是片段：
+
+{{sources}}`;
+
+    /**
+     * The default before 1.4.1. Older builds only wrote PROMPT_KEY when someone pressed Save;
+     * treating that saved copy as a custom template would keep the old title-less prompt
+     * forever. Match it exactly so real customizations stay untouched.
+     */
+    const LEGACY_DEFAULT_SUMMARY_PROMPT = `你是一个只基于给定材料写作的助理。下面是从我的对话里固定下来的片段，每条都带来源编号。
+
+任务：把它们综合成一篇结构化的总结。
+
+要求：
+1. **只使用下面的片段**，不要引入片段之外的事实、常识补充或猜测。
 2. 片段可能零散、重复或互相矛盾：合并重复，矛盾处并列说明，不要替我裁决。
 3. 保留关键细节（数字、条件、结论），删掉寒暄与过程性废话。
 4. 用 markdown 输出：先一段 2-3 句的概览，再按主题分点；每个要点末尾用 [来源 n] 标注依据。
@@ -7579,7 +7611,11 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     /** The template in use: the user's edit if there is one, else the shipped default. */
     function readPromptTemplate() {
       const saved = readJson(PROMPT_KEY, null);
-      return typeof saved === 'string' && saved.trim() !== '' ? saved : DEFAULT_SUMMARY_PROMPT;
+      if (typeof saved !== 'string' || saved.trim() === '') return DEFAULT_SUMMARY_PROMPT;
+      // A template saved from the old built-in default is not a customization; upgrade it.
+      return saved.replace(/\r\n?/g, '\n').trim() === LEGACY_DEFAULT_SUMMARY_PROMPT.trim()
+        ? DEFAULT_SUMMARY_PROMPT
+        : saved;
     }
 
     /** Save (or clear, when empty) the edited template. The default is never deleted. */
@@ -7658,14 +7694,74 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       return { text, origin: summaryOrigin(item), truncated, total: body.length };
     }
 
-    /** A title guess from the body: first non-empty line, trimmed to the title cap. */
+    /**
+     * A summary title is plain text. Models (and people) often wrap a title in the same
+     * Markdown they use for a heading or emphasis, so peel that shell off before filing it.
+     * Only the title is cleaned here; the body's Markdown stays untouched.
+     */
+    function cleanSummaryTitle(value) {
+      let title = String(value ?? '')
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .find((line) => line !== '') ?? '';
+      title = title.replace(/^(?:标题|题目|title)\s*[:：]\s*/i, '').trim();
+      for (let pass = 0; pass < 4; pass += 1) {
+        const before = title;
+        title = title
+          .replace(/^#{1,6}\s*/, '')
+          .replace(/^>\s*/, '')
+          .replace(/^[-+*]\s+/, '')
+          .trim();
+        for (const mark of ['**', '__', '~~', '*', '_', '`']) {
+          if (title.length > mark.length * 2 && title.startsWith(mark) && title.endsWith(mark)) {
+            title = title.slice(mark.length, -mark.length).trim();
+            break;
+          }
+        }
+        if (title === before) break;
+      }
+      return title
+        .replace(/\*\*(.+?)\*\*/g, '$1')
+        .replace(/__(.+?)__/g, '$1')
+        .replace(/~~(.+?)~~/g, '$1')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/\s+#+\s*$/, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    /** Keep a guessed title short; the stored field has a larger hard cap for manual edits. */
+    function clipSummaryTitle(value) {
+      const title = String(value ?? '').trim();
+      return title.length > 40 ? `${title.slice(0, 40).trim()}…` : title;
+    }
+
+    /** A title guess from the body: first non-empty line, cleaned and trimmed to the guess cap. */
     function suggestSummaryTitle(body) {
-      const first = String(body ?? '')
-        .split('\n')
-        .map((line) => line.replace(/^[#>*\-\s]+/, '').trim())
-        .find((line) => line !== '');
-      const title = (first ?? '').slice(0, 40).trim();
-      return title === '' ? '未命名总结' : first.length > 40 ? `${title}…` : title;
+      const title = clipSummaryTitle(cleanSummaryTitle(body));
+      return title === '' ? '未命名总结' : title;
+    }
+
+    /**
+     * Split a model or pasted reply into its title line and the Markdown body. The prompt asks
+     * for a plain title on the first line, so storing the whole reply would render the title
+     * twice. Only take the first line out of the body when it looks like that title; a model
+     * that ignored the prompt and opened with an ordinary sentence must not lose that sentence.
+     * A single-line reply has no body to keep apart; leave its text whole.
+     */
+    function splitSummaryReply(text) {
+      const raw = String(text ?? '').replace(/\r\n?/g, '\n').trim();
+      if (raw === '') return { title: '', body: '' };
+      const lines = raw.split('\n');
+      const index = lines.findIndex((line) => cleanSummaryTitle(line) !== '');
+      if (index < 0) return { title: '', body: raw };
+      const cleaned = cleanSummaryTitle(lines[index]);
+      const title = clipSummaryTitle(cleaned);
+      const rest = [...lines.slice(0, index), ...lines.slice(index + 1)].join('\n').trim();
+      if (rest === '') return { title, body: raw };
+      const marked = /^(?:#{1,6}\s*|>\s*|[-+*]\s+|\*\*|__|~~)/.test(lines[index].trim());
+      const sentence = /[。！？!?；;：:，,]$/.test(cleaned);
+      return marked || (!sentence && cleaned.length <= 60) ? { title, body: rest } : { title, body: raw };
     }
 
     //#endregion
@@ -8554,7 +8650,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       notifySummaryTasks();
       void (async () => {
         try {
-          const body = await streamSummary(config, modelKey, prompt, task.controller.signal, (delta) => {
+          const reply = await streamSummary(config, modelKey, prompt, task.controller.signal, (delta) => {
             task.text += delta;
             const now = Date.now();
             // Repaint at most ~16 times a second: every token would re-render the whole modal.
@@ -8565,12 +8661,23 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           });
           summaryTaskState.items = summaryTaskState.items.filter((item) => item.id !== task.id);
           notifySummaryTasks();
+          // The first line is the title the prompt asks for; keeping it in the body would
+          // draw it twice once the modal's own title sits above it.
+          const parsed = splitSummaryReply(reply);
+          const body = parsed.body;
+          const title = parsed.title || suggestSummaryTitle(body);
           const existing = replaceId ? summaryStore.get(replaceId) : null;
           const saved = replaceId && existing
-            ? summaryStore.update(replaceId, { body, model: config.model, modelId: config.id ?? existing.modelId, sources: sources.length > 0 ? sources : existing.sources })
+            ? summaryStore.update(replaceId, {
+                title,
+                body,
+                model: config.model,
+                modelId: config.id ?? existing.modelId,
+                sources: sources.length > 0 ? sources : existing.sources,
+              })
             : summaryStore.add({
                 id: newId(),
-                title: suggestSummaryTitle(body),
+                title,
                 body,
                 createdAt: Date.now(),
                 model: config.model,
@@ -11746,6 +11853,108 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       );
     }
 
+    /**
+     * The edit face of one saved summary: title plus the raw Markdown body. The body is not
+     * rendered while typing; "预览修改后内容" renders a snapshot of the current draft instead.
+     */
+    function SummaryEditor({ id }) {
+      const [title, setTitle] = React.useState(() => summaryStore.get(id)?.title ?? '');
+      const [body, setBody] = React.useState(() => summaryStore.get(id)?.body ?? '');
+      const [preview, setPreview] = React.useState(null);
+      const cancel = () => openSummaryModal({ kind: 'view', id });
+      const save = () => {
+        const cleanBody = body.trim();
+        if (cleanBody === '') {
+          announce('正文不能为空', 'error');
+          return;
+        }
+        const cleanTitle = cleanSummaryTitle(title) || suggestSummaryTitle(cleanBody);
+        const saved = summaryStore.update(id, { title: cleanTitle, body: cleanBody });
+        if (!saved) {
+          announce('保存失败：存储写不进去', 'error');
+          return;
+        }
+        announce('已保存修改', 'info');
+        openSummaryModal({ kind: 'view', id });
+      };
+      const previewTitle = preview ? cleanSummaryTitle(preview.title) || suggestSummaryTitle(preview.body) : '';
+      const previewBody = preview ? preview.body.trim() : '';
+
+      return h(
+        'div',
+        {
+          className: 'summary-backdrop',
+          onMouseDown: (event) => {
+            if (event.target === event.currentTarget) cancel();
+          },
+        },
+        h(
+          'div',
+          { className: 'summary-modal is-edit', role: 'dialog', 'aria-modal': 'true', 'aria-label': '编辑总结' },
+          h(
+            'div',
+            { className: 'summary-head' },
+            h('b', { className: 'summary-title' }, '编辑总结'),
+            h('button', { type: 'button', className: 'mini', onClick: closeSummaryModal, title: '关闭（Esc）' }, '✕'),
+          ),
+          h('div', { className: 'summary-sub' }, '正文是 Markdown 原文，编辑时不渲染；需要时点「预览修改后内容」。'),
+          h('input', {
+            className: 'summary-title-input',
+            value: title,
+            placeholder: '标题（留空则取正文第一行）',
+            'aria-label': '总结标题',
+            autoFocus: true,
+            maxLength: MAX_SUMMARY_TITLE,
+            onChange: (event) => {
+              setTitle(event.target.value);
+              setPreview(null);
+            },
+          }),
+          h('textarea', {
+            className: 'summary-paste',
+            value: body,
+            placeholder: '总结正文（Markdown 原文）',
+            'aria-label': '总结正文（Markdown 原文）',
+            maxLength: MAX_SUMMARY_BODY,
+            onChange: (event) => {
+              setBody(event.target.value);
+              setPreview(null);
+            },
+          }),
+          preview
+            ? h(
+                'div',
+                { className: 'summary-edit-preview' },
+                h('div', { className: 'summary-sub' }, '预览'),
+                h('b', { className: 'summary-title' }, previewTitle || '未命名总结'),
+                previewBody === ''
+                  ? h('div', { className: 'summary-sub' }, '正文为空，保存前请填写。')
+                  : h('div', { className: 'summary-body md-body' }, renderMarkdown(previewBody)),
+              )
+            : null,
+          h(
+            'div',
+            { className: 'summary-edit-actions' },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'mini',
+                onClick: () => {
+                  if (preview) setPreview(null);
+                  else setPreview({ title, body });
+                },
+              },
+              preview ? '隐藏预览' : '预览修改后内容',
+            ),
+            h('span', { className: 'summary-edit-spacer' }),
+            h('button', { type: 'button', className: 'mini', onClick: cancel }, '取消'),
+            h('button', { type: 'button', className: 'mini primary', onClick: save }, '保存修改'),
+          ),
+        ),
+      );
+    }
+
     /** The overlay modal: one saved summary, or a prompt waiting for a pasted answer. */
     function SummaryModal() {
       const [current, setCurrent] = React.useState(() => summaryUiState.current);
@@ -11915,6 +12124,11 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
               h('button', {
                 type: 'button',
                 className: 'mini',
+                onClick: () => openSummaryModal({ kind: 'edit', id: item.id }),
+              }, '编辑'),
+              h('button', {
+                type: 'button',
+                className: 'mini',
                 onClick: () => {
                   // Prompt sources carry text only; the record keeps the original sources
                   // (with sessionId/pinId), or the saved summary would lose its whole graph.
@@ -12010,18 +12224,34 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         );
       }
 
+      if (current.kind === 'edit') {
+        const item = summaryStore.get(current.id);
+        if (!item) {
+          close();
+          return null;
+        }
+        return h(SummaryEditor, { key: item.id, id: item.id });
+      }
+
       // Paste mode: the prompt is built and copied; the answer comes back from wherever the
       // user sent it. This is the zero-configuration path — no endpoint, no key, no CORS.
       const editing = current.editing ?? null;
       const save = () => {
-        const body = text.trim();
-        if (body === '') {
+        const reply = text.trim();
+        if (reply === '') {
           announce('先把 AI 的回复粘贴进来', 'error');
+          return;
+        }
+        const typedTitle = cleanSummaryTitle(title);
+        const parsed = typedTitle === '' ? splitSummaryReply(reply) : { title: typedTitle, body: reply };
+        const body = parsed.body.trim();
+        if (body === '') {
+          announce('正文不能为空', 'error');
           return;
         }
         const record = {
           id: editing?.id ?? newId(),
-          title: title.trim() || suggestSummaryTitle(body),
+          title: parsed.title || suggestSummaryTitle(body),
           body,
           createdAt: editing?.createdAt ?? Date.now(),
           model: '',
@@ -12052,7 +12282,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           h('div', { className: 'summary-sub' }, `提示词已复制（${(current.sources ?? []).length} 条片段）。把它粘到你常用的 AI 里，再把 AI 给出的总结粘到下面，点保存即可。`),
           h('details', { className: 'summary-prompt' }, h('summary', null, '查看提示词'), h('pre', null, current.prompt)),
           h('div', { className: 'summary-actions' }, h('button', { type: 'button', className: 'mini', onClick: () => copyText(current.prompt, '已复制提示词') }, '重新复制提示词')),
-          h('input', { className: 'summary-title-input', value: title, placeholder: '标题（留空则取正文第一行）', onChange: (event) => setTitle(event.target.value) }),
+          h('input', { className: 'summary-title-input', value: title, placeholder: '标题（留空则取回复第一行，并从正文中移除）', onChange: (event) => setTitle(event.target.value) }),
           h('textarea', { className: 'summary-paste', value: text, placeholder: '把 AI 的回复粘贴到这里', onChange: (event) => setText(event.target.value) }),
           h(
             'div',
@@ -14431,7 +14661,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
     }
 
     /**
-     * 设置 → 插件 → 固定片段：只读的"已用存储"面板。
+     * 固定片段设置页：只读的"已用存储"面板。
      *
      * Read-only on purpose: the first settings page answers "how much room do I take",
      * and nothing on it can destroy data. Every number is re-derived from `localStorage`
@@ -15177,7 +15407,7 @@ h(SettingHead, {
 h(SettingHead, {
           title: '总结提示词',
           id: 'prompt',
-          hint: '「复制提示词」模式用的模板。默认值随插件发布、永远可用；改坏了点「载入默认提示词」即可恢复。{{sources}} 决定片段插在哪里——删掉它时片段会追加在末尾，不会丢。',
+          hint: '「复制提示词」模式用的模板。默认值随插件发布、永远可用；改坏了点「载入默认提示词」即可恢复。{{sources}} 决定片段插在哪里——删掉它时片段会追加在末尾，不会丢。默认模板要求 AI 第一行写纯文本标题；保存时会把它拆成标题，并从正文里移除。',
         }),
         h('textarea', {
           className: 'prompt-editor',

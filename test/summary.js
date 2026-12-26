@@ -7,7 +7,9 @@ const { sandbox, createSuite } = require('./lib');
 
 const api = sandbox(
   ['anchorQuote', 'normalizeSummarySource', 'normalizeSummary', 'normalizeSummariesState', 'summaryMatches', 'filterSummaries',
-  'summaryLastActivity', 'summarySourceBlock', 'buildSummaryPrompt', 'suggestSummaryTitle', 'normalizeTag', 'normalizeSort', 'backupObject', 'backupNumber', 'backupString', 'backupTags', 'backupAnchor', 'backupPin', 'backupSession', 'parseBackup', 'contentSignatureOf', 'slotKeyOf', 'textKeyOf', 'diffPins', 'queueTagUnion', 'planImport'],
+  'summaryLastActivity', 'summarySourceBlock', 'buildSummaryPrompt', 'cleanSummaryTitle', 'clipSummaryTitle', 'splitSummaryReply',
+  'suggestSummaryTitle', 'normalizeTag', 'normalizeSort', 'backupObject', 'backupNumber', 'backupString', 'backupTags', 'backupAnchor',
+  'backupPin', 'backupSession', 'parseBackup', 'contentSignatureOf', 'slotKeyOf', 'textKeyOf', 'diffPins', 'queueTagUnion', 'planImport'],
   {
     constants: [
       'BACKUP_FORMAT', 'BACKUP_VERSION', 'BACKUP_MAX_BYTES', 'BACKUP_MAX_PINS', 'BACKUP_MAX_SESSIONS',
@@ -67,14 +69,42 @@ suite.check('来源摘录截到 200 字', api.normalizeSummary(summary({ sources
 }
 {
   suite.check('默认提示词带占位符', api.DEFAULT_SUMMARY_PROMPT.includes('{{sources}}'));
+  suite.check(
+    '默认提示词要求第一行写标题且不用 Markdown 修饰',
+    api.DEFAULT_SUMMARY_PROMPT.includes('第一行只写') && api.DEFAULT_SUMMARY_PROMPT.includes('不要用 Markdown 修饰'),
+  );
   const filled = api.buildSummaryPrompt(api.DEFAULT_SUMMARY_PROMPT, [{ sessionTitle: 'a', turn: 1, text: 'x' }]);
   suite.check('默认提示词填充后不再残留占位符', !filled.includes('{{sources}}') && filled.includes('[来源 1]'));
+}
+{
+  const promptApi = sandbox(['readPromptTemplate'], {
+    constants: ['PROMPT_KEY', 'DEFAULT_SUMMARY_PROMPT', 'LEGACY_DEFAULT_SUMMARY_PROMPT'],
+    preamble: 'function readJson(key, fallback) { return globalThis.__dshPinsPromptProbe === undefined ? fallback : globalThis.__dshPinsPromptProbe; }',
+  });
+  globalThis.__dshPinsPromptProbe = undefined;
+  suite.check('未保存自定义提示词 → 用新默认提示词', promptApi.readPromptTemplate() === api.DEFAULT_SUMMARY_PROMPT);
+  globalThis.__dshPinsPromptProbe = api.LEGACY_DEFAULT_SUMMARY_PROMPT;
+  suite.check('旧的默认提示词保存值 → 自动升级到新默认提示词', promptApi.readPromptTemplate() === api.DEFAULT_SUMMARY_PROMPT);
+  globalThis.__dshPinsPromptProbe = '我的自定义提示词';
+  suite.check('真正的自定义提示词保持不变', promptApi.readPromptTemplate() === '我的自定义提示词');
+  delete globalThis.__dshPinsPromptProbe;
 }
 
 // 4. 标题猜测
 suite.check('标题取第一行并去掉 markdown 前缀', api.suggestSummaryTitle('## 概览\n正文') === '概览');
+suite.check('标题去掉整行加粗/代码修饰', api.suggestSummaryTitle('**概览**\n正文') === '概览' && api.suggestSummaryTitle('`概览`\n正文') === '概览');
+suite.check('标题去掉“标题：”前缀', api.suggestSummaryTitle('标题： 概览\n正文') === '概览');
 suite.check('空正文 → 未命名总结', api.suggestSummaryTitle('   \n\n') === '未命名总结');
 suite.check('超长标题加省略号', api.suggestSummaryTitle('这是一个非常非常长的标题'.repeat(5)).endsWith('…'));
+{
+  const split = api.splitSummaryReply('## **概览**\n\n正文第一段\n');
+  suite.check('AI 回复首行拆成标题、其余是正文', split.title === '概览' && split.body === '正文第一段');
+  const sentence = api.splitSummaryReply('这是一句普通的开场总结。\n\n正文第一段\n');
+  suite.check('模型没按标题格式回复时不丢首句', sentence.title === '这是一句普通的开场总结。' && sentence.body.startsWith('这是一句普通的开场总结。'));
+  const single = api.splitSummaryReply('只有一行');
+  suite.check('单行回复没有正文可拆 → 正文保持原文', single.title === '只有一行' && single.body === '只有一行');
+  suite.check('空回复拆出空标题和正文', api.splitSummaryReply('  ').title === '' && api.splitSummaryReply('  ').body === '');
+}
 
 // 5. 备份往返与合并
 {

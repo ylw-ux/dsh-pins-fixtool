@@ -71,7 +71,9 @@ check(
 
 // 8) 片段地图：分块模型 + 逐帧直写、不产生 React 提交
 const mapStart = src.indexOf('function PinsMapView(props) {');
-const mapEnd = src.indexOf('/** The overlay modal:', mapStart);
+// The summary editor also reads the store; stop before it (and the modal) so this slice
+// remains the map component only.
+const mapEnd = src.indexOf('function SummaryEditor(', mapStart);
 const map = mapStart >= 0 && mapEnd > mapStart ? src.slice(mapStart, mapEnd) : '';
 check('地图组件边界可定位', Boolean(map));
 check('旧环形/四列布局已退休，布局交给三列块网格 CSS', !/function layoutConversationMap|function layoutPinRing|function buildSessionPinGraph/.test(src) && src.includes('grid-template-columns:repeat(3,440px)') && src.includes('align-items:start'));
@@ -93,6 +95,19 @@ check(
     src.includes("slots.inject('plugins.row.config'") &&
     src.includes("slots.inject('settings.plugins.tab'"),
 );
+check(
+  '总结可编辑：Markdown 原文、按需预览、保存与取消',
+  src.includes('function SummaryEditor(') &&
+    src.includes("'预览修改后内容'") &&
+    src.includes("'保存修改'") &&
+    src.includes("openSummaryModal({ kind: 'edit'") &&
+    src.includes('const cleanBody = body.trim()'),
+);
+check(
+  'AI 回复首行拆标题，生成与粘贴路径都使用',
+  (src.match(/splitSummaryReply\(reply\)/g) || []).length >= 2 &&
+    src.includes('第一行只写一个概括全文主题的短标题'),
+);
 check('弹簧用解析解（帧率无关）', /const wd = omega \* Math\.sqrt\(1 - zeta \* zeta\)/.test(src));
 check(
   '邻居位移是纯视觉量且有归零分支',
@@ -110,6 +125,3 @@ for (const [name, ok, detail] of results) console.log(`${ok ? 'PASS' : 'FAIL'}  
 const failed = results.filter(([, ok]) => !ok).length;
 console.log(failed === 0 ? '\n全部通过' : `\n${failed} 项失败`);
 process.exit(failed === 0 ? 0 : 1);
-
-
-
