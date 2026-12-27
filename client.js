@@ -3976,6 +3976,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
 .dsh-pins-map-block-grid{display:grid;grid-template-columns:repeat(3,440px);gap:18px;align-items:start;
   width:calc(440px*3 + 18px*2)}
 .dsh-pins-map-edges{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:5}
+.dsh-pins-map-edges *{pointer-events:none}
 .dsh-pins-map-edge{fill:none;stroke-linecap:round;pointer-events:none;transition:opacity 110ms ease}
 .dsh-pins-map-edge.base{stroke:var(--dsw-alias-border-l2);opacity:.42}
 .dsh-pins-map-edge.active{opacity:.95}
@@ -5814,7 +5815,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
      * `test/version-sync.js` asserts it equals `package.json`, because this constant cannot be
      * read from the package at runtime (the browser half has no `require` for it).
      */
-    const PLUGIN_VERSION = '1.4.1';
+    const PLUGIN_VERSION = '1.4.2';
     /** Schema identity: a file without it is not ours, whatever else it contains. */
     const BACKUP_FORMAT = 'dsh-pins-backup';
     /** Bumped only when the meaning of an existing field changes. */
@@ -10194,20 +10195,73 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         pendingHoverRef.current = null;
       }
 
-      function scheduleHoverClear(target) {
+      function pointerStillOnFocus(point, target) {
+        if (!point || typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') return false;
+        try {
+          const under = document.elementFromPoint(point.x, point.y);
+          const element = under && typeof under.closest === 'function' ? under.closest('[data-map-hover-kind]') : null;
+          const hovered = element ? mapReadFocus(element, 'hover') : null;
+          return Boolean(hovered && sameMapFocus(hovered, target));
+        } catch {
+          return false;
+        }
+      }
+
+      function scheduleHoverClear(target, point) {
         window.clearTimeout(hoverClearTimerRef.current);
         hoverClearTimerRef.current = window.setTimeout(() => {
           hoverClearTimerRef.current = 0;
           const current = hoverRef.current;
-          if (current && sameMapFocus(current, target)) {
-            hoverRef.current = null;
-            apiRef.current?.refreshOverlay();
-          }
+          if (!current || !sameMapFocus(current, target)) return;
+          // A class/style change can make the browser report a pointerout even though the
+          // pointer never moved. Re-check the actual point before dropping the highlight:
+          // otherwise the map fades out and back in on its own.
+          if (pointerStillOnFocus(point, current)) return;
+          hoverRef.current = null;
+          apiRef.current?.refreshOverlay();
         }, MAP_HOVER_CLEAR_DELAY);
       }
 
       function hidePopover() {
         popRef.current?.classList.remove('is-show');
+      }
+
+      // Hover is imperative, so a React commit, a host data refresh or a pointer event can
+      // call refreshOverlay again while the same focus is still active. Clearing every
+      // highlight class first made CSS opacity transitions restart — the whole map flashed.
+      // Record the classes this pass wants and prune only the leftovers instead.
+      const overlayKeep = {
+        related: new WeakSet(),
+        source: new WeakSet(),
+        lit: new WeakSet(),
+        dim: new WeakSet(),
+      };
+
+      function resetOverlayKeep() {
+        overlayKeep.related = new WeakSet();
+        overlayKeep.source = new WeakSet();
+        overlayKeep.lit = new WeakSet();
+        overlayKeep.dim = new WeakSet();
+      }
+
+      function markOverlay(element, kind) {
+        if (!element) return;
+        const keep = overlayKeep[kind];
+        if (!keep) return;
+        keep.add(element);
+        element.classList.add(`is-${kind}`);
+      }
+
+      function pruneOverlayClasses(host) {
+        if (!host) return;
+        for (const element of host.querySelectorAll('.dsh-pins-map-block')) {
+          if (!overlayKeep.related.has(element)) element.classList.remove('is-related');
+        }
+        for (const element of host.querySelectorAll('.dsh-pins-map-conv-card, .dsh-pins-map-pin-card')) {
+          if (!overlayKeep.source.has(element)) element.classList.remove('is-source');
+          if (!overlayKeep.lit.has(element)) element.classList.remove('is-lit');
+          if (!overlayKeep.dim.has(element)) element.classList.remove('is-dim');
+        }
       }
 
       function setBridgeFocus(element, target) {
@@ -10227,17 +10281,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
       function clearOverlayDom() {
         const host = blocksHostRef.current;
         const edge = edgeRef.current;
-        host?.classList.remove('has-active');
-        edge?.classList.remove('has-active');
         if (edge) edge.innerHTML = '';
         if (!host) return;
-        for (const element of host.querySelectorAll('.dsh-pins-map-conv-card, .dsh-pins-map-pin-card, .dsh-pins-map-block')) {
-          element.classList.remove('is-dim', 'is-lit', 'is-source', 'is-related');
-        }
-        for (const element of host.querySelectorAll('[data-map-pin-kind]')) {
-          element.classList.remove('is-pinned');
-          element.setAttribute('aria-pressed', 'false');
-        }
         for (const element of host.querySelectorAll('.dsh-pins-map-port')) {
           element.hidden = true;
           element.textContent = '';
@@ -10362,14 +10407,14 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             row.weight += weight;
           }
         }
-        for (const blockId of relatedBlocks) domRef.current.blocks.get(blockId)?.classList.add('is-related');
-        sourceEl.classList.add('is-source');
+        for (const blockId of relatedBlocks) markOverlay(domRef.current.blocks.get(blockId), 'related');
+        markOverlay(sourceEl, 'source');
         if (neighbors.size > 0) {
           for (const element of blocksHostRef.current?.querySelectorAll('.dsh-pins-map-conv-card') ?? []) {
             const id = element.getAttribute('data-map-conv');
             if (id === convId) continue;
-            if (lit.has(id)) element.classList.add('is-lit');
-            else element.classList.add('is-dim');
+            if (lit.has(id)) markOverlay(element, 'lit');
+            else markOverlay(element, 'dim');
           }
         }
         const color = domRef.current.colors.get(sourceBlock) || MAP_BLOCK_PALETTE[0];
@@ -10399,11 +10444,11 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         if (!blockEl) return false;
         const relations = projectModel.blockRelations.get(active.id);
         if (!relations || relations.size === 0) {
-          blockEl.classList.add('is-related');
+          markOverlay(blockEl, 'related');
           return false;
         }
         const related = new Set([active.id, ...relations.keys()]);
-        for (const blockId of related) domRef.current.blocks.get(blockId)?.classList.add('is-related');
+        for (const blockId of related) markOverlay(domRef.current.blocks.get(blockId), 'related');
         const color = domRef.current.colors.get(active.id) || MAP_BLOCK_PALETTE[0];
         const fromEl = blockEl.querySelector('.dsh-pins-map-block-head');
         const rectOf = (element) => mapLocalRect(element, geo.worldRect, geo.k);
@@ -10421,11 +10466,11 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         if (!blockEl || !tagModel) return false;
         const relations = tagModel.relations.get(active.id);
         if (!relations || relations.size === 0) {
-          blockEl.classList.add('is-related');
+          markOverlay(blockEl, 'related');
           return false;
         }
         const related = new Set([active.id, ...relations.keys()]);
-        for (const blockId of related) domRef.current.blocks.get(blockId)?.classList.add('is-related');
+        for (const blockId of related) markOverlay(domRef.current.blocks.get(blockId), 'related');
         const color = domRef.current.colors.get(active.id) || MAP_BLOCK_PALETTE[0];
         const fromEl = blockEl.querySelector('.dsh-pins-map-block-head');
         const rectOf = (element) => mapLocalRect(element, geo.worldRect, geo.k);
@@ -10446,8 +10491,8 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         const sourceEl = domRef.current.pinCards.get(pinId)?.get(sourceTag);
         if (!sourceEl) return false;
         const relatedBlocks = new Set(copies);
-        for (const blockId of relatedBlocks) domRef.current.blocks.get(blockId)?.classList.add('is-related');
-        sourceEl.classList.add('is-source');
+        for (const blockId of relatedBlocks) markOverlay(domRef.current.blocks.get(blockId), 'related');
+        markOverlay(sourceEl, 'source');
         const visible = [];
         const hidden = [];
         for (const key of copies) {
@@ -10464,10 +10509,10 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             const tag = element.getAttribute('data-map-tag');
             if (id === pinId) {
               if (tag === sourceTag) continue;
-              if (visibleKeys.has(tag)) element.classList.add('is-lit');
-              else element.classList.add('is-dim');
+              if (visibleKeys.has(tag)) markOverlay(element, 'lit');
+              else markOverlay(element, 'dim');
             } else {
-              element.classList.add('is-dim');
+              markOverlay(element, 'dim');
             }
           }
         }
@@ -10581,15 +10626,14 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         const activePinned = pinnedRef.current;
         clearOverlayDom();
         if (!host || !edge) return;
+        resetOverlayKeep();
         const geo = { worldRect: worldRef.current?.getBoundingClientRect() ?? null, k: viewRef.current.k || 1 };
         if (!options?.skipBase) drawBaseLines(geo);
-        if (activePinned) {
-          for (const element of host.querySelectorAll('[data-map-pin-kind]')) {
-            const focus = mapReadFocus(element, 'pin');
-            const on = Boolean(focus && sameMapFocus(focus, activePinned));
-            element.classList.toggle('is-pinned', on);
-            element.setAttribute('aria-pressed', on ? 'true' : 'false');
-          }
+        for (const element of host.querySelectorAll('[data-map-pin-kind]')) {
+          const focus = mapReadFocus(element, 'pin');
+          const on = Boolean(activePinned && focus && sameMapFocus(focus, activePinned));
+          element.classList.toggle('is-pinned', on);
+          element.setAttribute('aria-pressed', on ? 'true' : 'false');
         }
         const active = hoverFocus || activePinned;
         let hasRelations = false;
@@ -10597,7 +10641,11 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
         if (hasRelations) {
           host.classList.add('has-active');
           edge.classList.add('has-active');
+        } else {
+          host.classList.remove('has-active');
+          edge.classList.remove('has-active');
         }
+        pruneOverlayClasses(host);
         updatePopover(hoverFocus);
       }
 
@@ -11419,7 +11467,7 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
           // Leaving to another focus also arms a fallback for the old one. The new focus
           // only becomes active after MAP_HOVER_DELAY; if it never does (the pointer moved
           // on) the fallback still clears the old mask instead of waiting for a click.
-          if (sameMapFocus(hoverRef.current, focus)) scheduleHoverClear(focus);
+          if (sameMapFocus(hoverRef.current, focus)) scheduleHoverClear(focus, { x: event.clientX, y: event.clientY });
         },
         pointerMove(event) {
           if (dragRef.current) return;
@@ -11434,7 +11482,9 @@ mark[data-dsh-pins-mark]{background-color:color-mix(in srgb,var(--dsw-alias-bran
             window.clearTimeout(hoverTimerRef.current);
             hoverTimerRef.current = 0;
           }
-          if (hoverRef.current && hoverClearTimerRef.current === 0) scheduleHoverClear(hoverRef.current);
+          if (hoverRef.current && hoverClearTimerRef.current === 0) {
+            scheduleHoverClear(hoverRef.current, { x: event.clientX, y: event.clientY });
+          }
         },
         pointerLeave() {
           if (dragRef.current) return;

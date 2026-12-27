@@ -8,31 +8,17 @@
 
 A Web UI plugin for [DeepSeek Harness](https://github.com/deepseek-ai). What gets lost while reading a long reply is *where was I, and which sentences actually mattered* — select, pin, come back. That is the whole of it.
 
-## What's new: 1.4.1 (2026-12-26)
+## What's new: 1.4.2 (2026-12-27)
 
-**Saved summaries are now editable, and the plugin settings entry catches up with DSH 0.3.**
+**Fixes hover flicker in the global layer of the fragment map.**
 
-### Summaries: edit and titles
+- Hover highlights are now updated **by difference**: the map no longer clears every highlight class and paints them again from scratch. When host data refreshes or the same focus is redrawn, other workspaces no longer blink in and out.
+- Before a hover is cleared, the pointer is **re-checked against the card it was on**, so a false `pointerout` caused by a style or DOM change cannot extinguish and re-light the highlight.
+- The relation-line SVG and its dots explicitly ignore pointer events; all other map interactions are unchanged.
 
-| Change | What it does |
-|---|---|
-| **Edit a saved summary** | Open a summary → 「编辑」: change both its title and Markdown body. The body editor shows the raw Markdown and does not render as you type; 「预览修改后内容」 renders a snapshot of the current draft on demand (further edits hide it); 「保存修改 / 取消」 |
-| **Titles are plain single-line text** | No Markdown needed: saving removes common Markdown shells (`#`, `**`, `>`, and so on); a blank title falls back to the first body line. Titles still render bold in the UI |
-| **The default prompt asks for a title line** | The new default asks the AI for a plain-text title on the first line with no Markdown, a blank line, then the body. Settings that saved the old built-in default upgrade automatically; custom prompts stay untouched |
-| **A reply's title line is split off** | When the first line of a model or pasted reply looks like a title, it is stored as the title and no longer repeated in the body. If the model did not follow the format and opened with an ordinary sentence, that sentence stays in the body |
-| **Regenerate** | Updates both title and body from the new reply, leaving no stale title on fresh content |
+**Compatibility**: only the map hover implementation changes; the data format, storage keys and backup format are untouched. `npm run check` passes.
 
-### DSH 0.3 settings entry
-
-| Change | What it does |
-|---|---|
-| **Settings section** | Adds a `settings.section` entry: 「固定片段」 appears in the settings navigation |
-| **Sidebar plugin page** | Adds a `plugins.row.config` entry: **More → Browse more plugins → dsh-pins → Configure** opens the same settings page |
-| **Older hosts** | The DSH 0.2.x 「设置 → 插件 → 固定片段」 tab registration stays; new hosts do not have that old slot, so nothing is shown twice |
-
-**Compatibility**: the data format and storage keys are unchanged; backups from 1.4.0 and earlier import directly. The settings entry is adapted to DSH `0.3.0-rc.4`; older hosts (including 0.2.2-rc.5) keep the old settings page. `npm run check`: 29 steps / 26 probes.
-
-> Earlier, 1.4.0 turned selection into a batch workspace across the pin wall and rebuilt the fragment map (batch tags / quote / unpin, project and tag block grids, edges shown only on hover or pin); 1.3.0 turned what you have read into assets (merged pins, the fragment map, summary search); 1.2.0 made your data portable (JSON backup and restore).
+> Earlier, 1.4.1 made saved summaries editable, improved title generation and adapted the settings entry to DSH 0.3; 1.4.0 turned selection into a batch workspace across the pin wall and rebuilt the fragment map; 1.3.0 turned what you have read into assets (merged pins, the fragment map, summary search); 1.2.0 made your data portable (JSON backup and restore).
 
 ## Install
 

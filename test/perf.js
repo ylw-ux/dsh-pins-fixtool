@@ -83,7 +83,28 @@ check('拖动/平移的逐帧写入走 rAF', /state\.frame = window\.requestAnim
 check('地图平移/缩放不经过 React state', Boolean(map) && !/setView\(/.test(map) && map.includes('viewRef.current = {') && map.includes('world.style.transform ='));
 check('拖块每帧跳过基础线，只刷 active overlay', /refreshOverlay\(\{ skipBase: true \}\)/.test(map) && /function frameDrag\(state, now\)/.test(map));
 check('地图是纯读取视图（不写 localStorage / store / summaryStore）', Boolean(map) && !/localStorage|setItem|writeJson|store\.(?:add|remove|merge|addTag|removeTag|update)\(|summaryStore\.(?:add|remove|update|reload)\(/.test(map));
-check('悬停离场有 pointermove / pointerleave 兜底', map.includes('pointerMove(event)') && map.includes('pointerLeave()') && map.includes('scheduleHoverClear(hoverRef.current)'));
+check(
+  '悬停离场有 pointermove / pointerleave 兜底',
+  map.includes('pointerMove(event)') &&
+    map.includes('pointerLeave()') &&
+    map.includes('scheduleHoverClear(hoverRef.current, { x: event.clientX, y: event.clientY })'),
+);
+check(
+  '全局层悬停高亮按差异更新，不整图清空重挂',
+  map.includes('function markOverlay(') &&
+    map.includes('function pruneOverlayClasses(') &&
+    !/function clearOverlayDom\(\)[\s\S]{0,1400}classList\.remove\('is-dim'/.test(map) &&
+    !/function clearOverlayDom\(\)[\s\S]{0,1400}classList\.remove\('has-active'/.test(map),
+);
+check(
+  '悬停清除前检查指针是否仍停在原目标（防止假 pointerout 闪烁）',
+  map.includes('function pointerStillOnFocus(') &&
+    map.includes('document.elementFromPoint(point.x, point.y)') &&
+    map.includes('if (pointerStillOnFocus(point, current)) return;') &&
+    map.includes('scheduleHoverClear(focus, { x: event.clientX, y: event.clientY })') &&
+    map.includes('scheduleHoverClear(hoverRef.current, { x: event.clientX, y: event.clientY })'),
+);
+check('关系线 SVG 及其后代不接管指针事件', src.includes('.dsh-pins-map-edges *{pointer-events:none}'));
 check('初始取景允许三列网格放大到 1.3，不被旧 1.05 上限卡住', map.includes('Math.min(1.3, availW / bw, availH / bh)'));
 check('拖块时邻居在同一帧被带动并重画', /for \(const neighbor of state\.neighbors\)[\s\S]{0,600}refreshOverlay\(\{ skipBase: true \}\)/.test(map));
 check('手势结束后提交偏移并恢复实时位置', map.includes('if (!dragRef.current) {') && map.includes('applyOffsets();') && map.includes('offsetsRef.current.set(state.offsetKey'));
